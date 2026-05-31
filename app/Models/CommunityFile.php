@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
     'community_id', 'post_id', 'uploaded_by',
@@ -47,5 +48,25 @@ class CommunityFile extends Model
     public function keyEpoch(): BelongsTo
     {
         return $this->belongsTo(CommunityKeyEpoch::class, 'key_epoch_id');
+    }
+
+    public function isImage(): bool
+    {
+        return is_string($this->mime) && str_starts_with($this->mime, 'image/');
+    }
+
+    public function isVideo(): bool
+    {
+        return is_string($this->mime) && str_starts_with($this->mime, 'video/');
+    }
+
+    public function existsOnDisk(): bool
+    {
+        return Storage::disk('local')->exists($this->path);
+    }
+
+    public function downloadName(): string
+    {
+        return filled($this->name) ? $this->name : 'attachment';
     }
 }

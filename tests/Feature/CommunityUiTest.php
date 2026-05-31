@@ -133,6 +133,66 @@ class CommunityUiTest extends TestCase
             ->assertSeeText('Перейти к сообществу');
     }
 
+    public function test_create_community_wizard_uses_requested_member_limit_scale(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get(route('communities.index'))
+            ->assertOk()
+            ->assertSee('data-values="5,50,500,5000,"', false)
+            ->assertSeeText('5')
+            ->assertSeeText('50')
+            ->assertSeeText('500')
+            ->assertSeeText('5000')
+            ->assertSeeText('Безлимит')
+            ->assertDontSeeText('100')
+            ->assertDontSeeText('250');
+    }
+
+    public function test_community_member_limit_accepts_5000_and_unlimited(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->postJson(route('communities.store'), [
+                'name' => 'Large Community',
+                'visibility' => Community::VISIBILITY_PUBLIC,
+                'join_mode' => Community::JOIN_OPEN,
+                'member_limit' => 5000,
+            ])
+            ->assertCreated()
+            ->assertJson(['success' => true]);
+
+        $this->assertDatabaseHas('communities', [
+            'name' => 'Large Community',
+            'member_limit' => 5000,
+        ]);
+
+        $this->actingAs($user)
+            ->postJson(route('communities.store'), [
+                'name' => 'Unlimited Community',
+                'visibility' => Community::VISIBILITY_PUBLIC,
+                'join_mode' => Community::JOIN_OPEN,
+                'member_limit' => null,
+            ])
+            ->assertCreated()
+            ->assertJson(['success' => true]);
+
+        $this->assertDatabaseHas('communities', [
+            'name' => 'Unlimited Community',
+            'member_limit' => null,
+        ]);
+    }
+
+    public function test_create_community_wizard_resets_member_limit_to_50_index(): void
+    {
+        $script = file_get_contents(resource_path('js/pages/communities.js'));
+
+        $this->assertStringContainsString('limitRange.value = "1";', $script);
+        $this->assertStringNotContainsString('limitRange.value = selLimit;', $script);
+    }
+
     public function test_pinned_communities_tab_only_shows_pinned_user_state(): void
     {
         $user = User::factory()->create();
@@ -258,7 +318,7 @@ class CommunityUiTest extends TestCase
                 'description' => 'Minimal community',
                 'visibility' => Community::VISIBILITY_PUBLIC,
                 'join_mode' => Community::JOIN_OPEN,
-                'member_limit' => 100,
+                'member_limit' => 500,
                 'default_post_ttl_seconds' => 86400,
                 'invite_policy' => Community::INVITE_POLICY_ALL_MEMBERS,
                 'posting_policy' => Community::POSTING_POLICY_EVERYONE,
@@ -282,6 +342,168 @@ class CommunityUiTest extends TestCase
             ->get(route('communities.show', $community))
             ->assertOk()
             ->assertSeeText('Member Space');
+    }
+
+    public function test_community_detail_renders_cyber_layout_with_topics_composer_and_members(): void
+    {
+        $member = User::factory()->create(['login' => 'alina', 'pseudonym' => 'Alina']);
+        $moderator = User::factory()->create(['login' => 'moderator']);
+        $community = Community::factory()->create([
+            'name' => 'Post Quantum Lab',
+            'description' => 'Лаборатория пост-квантовых протоколов',
+            'member_count' => 2,
+            'post_count' => 1,
+        ]);
+        $topic = CommunityTopic::factory()->for($community)->create([
+            'name' => 'общее',
+            'description' => 'Оперативный канал',
+            'post_count' => 1,
+        ]);
+        CommunityTopic::factory()->for($community)->create(['name' => 'post-quantum']);
+        CommunityMember::factory()->for($community)->for($member)->create(['status' => CommunityMember::STATUS_ACTIVE]);
+        CommunityMember::factory()->moderator()->for($community)->for($moderator)->create();
+        CommunityPost::factory()->for($community)->for($topic, 'topic')->for($member, 'author')->create([
+            'body' => 'Проверяем защищённый канал',
+            'ciphertext' => null,
+            'nonce' => null,
+        ]);
+
+        $this->actingAs($member)
+            ->get(route('communities.show', ['community' => $community, 'topic' => $topic->id]))
+            ->assertOk()
+            ->assertSee('class="app-shell has-aside"', false)
+            ->assertSee('class="app-sidebar"', false)
+            ->assertSee('class="section-dock"', false)
+            ->assertSee('class="community-detail-page"', false)
+            ->assertSee('class="cm-hero"', false)
+            ->assertSee('class="cm-center"', false)
+            ->assertSee('class="cm-members"', false)
+            ->assertDontSee('community-app-frame', false)
+            ->assertDontSee('community-workspace', false)
+            ->assertDontSee('community-left-rail', false)
+            ->assertDontSee('community-dock', false)
+            ->assertDontSee('data-community-clock', false)
+            ->assertDontSee('data-community-date', false)
+            ->assertSeeText('ТЕМЫ')
+            ->assertSeeText('общее')
+            ->assertSeeText('post-quantum')
+            ->assertSee('placeholder="Поделитесь чем-то с сообществом…"', false)
+            ->assertSee('name="attachments[]"', false)
+            ->assertSee('multiple', false)
+            ->assertSee('data-community-post-attachment', false)
+            ->assertSee('data-community-post-attachment-previews', false)
+            ->assertSee('data-community-post-submit', false)
+            ->assertSee('name="ttl_seconds" value="3600"', false)
+            ->assertSee('name="ttl_seconds" value="86400"', false)
+            ->assertSee('name="ttl_seconds" value="604800"', false)
+            ->assertSee('name="ttl_seconds" value=""', false)
+            ->assertSeeText('Фото')
+            ->assertSeeText('Файл')
+            ->assertSeeText('Опрос')
+            ->assertSeeText('1 ч')
+            ->assertSeeText('24 ч')
+            ->assertSeeText('7 дн')
+            ->assertSeeText('∞')
+            ->assertDontSeeText('Тихо')
+            ->assertDontSeeText('для друзей')
+            ->assertDontSeeText('для всех')
+            ->assertSeeText('Лента')
+            ->assertSeeText('Чаты')
+            ->assertSeeText('Сообщества')
+            ->assertSeeText('Друзья')
+            ->assertSeeText('Участники')
+            ->assertSeeText('fingerprint — публичный отпечаток ключа')
+            ->assertSeeText('Проверяем защищённый канал');
+    }
+
+    public function test_community_detail_stylesheet_defines_reference_app_canvas(): void
+    {
+        $stylesheet = file_get_contents(resource_path('css/pages/communities.scss'));
+
+        $this->assertStringContainsString('.community-detail-page', $stylesheet);
+        $this->assertStringContainsString('.cm-hero', $stylesheet);
+        $this->assertStringContainsString('.cm-center', $stylesheet);
+        $this->assertStringContainsString('.cm-members', $stylesheet);
+        $this->assertStringContainsString('.cm-topic-btn', $stylesheet);
+        $this->assertStringNotContainsString('.community-app-frame', $stylesheet);
+        $this->assertStringNotContainsString('.community-app-header', $stylesheet);
+        $this->assertStringNotContainsString('.community-workspace', $stylesheet);
+        $this->assertStringNotContainsString('.community-dock', $stylesheet);
+        $this->assertStringNotContainsString('.community-clock-panel', $stylesheet);
+    }
+
+    public function test_community_detail_sidebar_shows_only_real_topics(): void
+    {
+        $member = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityTopic::factory()->for($community)->create(['name' => 'общее']);
+        CommunityMember::factory()->for($community)->for($member)->create(['status' => CommunityMember::STATUS_ACTIVE]);
+
+        $this->actingAs($member)
+            ->get(route('communities.show', $community))
+            ->assertOk()
+            ->assertSee('<span class="cm-topic-name">общее</span>', false)
+            ->assertDontSee('is-placeholder', false)
+            ->assertDontSee('<span class="cm-topic-name">объявления</span>', false)
+            ->assertDontSee('<span class="cm-topic-name">отчёты</span>', false)
+            ->assertDontSee('<span class="cm-topic-name">вопросы</span>', false)
+            ->assertDontSee('<span class="cm-topic-name">ссылки</span>', false)
+            ->assertDontSee('<span class="cm-topic-name">post-quantum</span>', false)
+            ->assertDontSee('<span class="cm-topic-name">архив</span>', false);
+    }
+
+    public function test_public_open_community_detail_lets_non_member_join_and_then_compose(): void
+    {
+        $user = User::factory()->create();
+        $community = Community::factory()->create([
+            'name' => 'Open Signal Room',
+            'visibility' => Community::VISIBILITY_PUBLIC,
+            'join_mode' => Community::JOIN_OPEN,
+            'member_count' => 1,
+        ]);
+        CommunityTopic::factory()->for($community)->create(['name' => 'общее']);
+
+        $this->actingAs($user)
+            ->get(route('communities.show', $community))
+            ->assertOk()
+            ->assertSee(route('communities.join', $community), false)
+            ->assertSeeText('Подписаться')
+            ->assertDontSee('name="body"', false);
+
+        $this->actingAs($user)
+            ->post(route('communities.join', $community))
+            ->assertRedirect(route('communities.show', $community));
+
+        $this->assertDatabaseHas('community_members', [
+            'community_id' => $community->id,
+            'user_id' => $user->id,
+            'status' => CommunityMember::STATUS_ACTIVE,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('communities.show', $community))
+            ->assertOk()
+            ->assertSee('name="body"', false)
+            ->assertSee('placeholder="Поделитесь чем-то с сообществом…"', false);
+    }
+
+    public function test_locked_community_detail_composer_hides_working_inputs(): void
+    {
+        $user = User::factory()->create();
+        $community = Community::factory()->create([
+            'visibility' => Community::VISIBILITY_PUBLIC,
+            'join_mode' => Community::JOIN_OPEN,
+        ]);
+        CommunityTopic::factory()->for($community)->create(['name' => 'общее']);
+
+        $this->actingAs($user)
+            ->get(route('communities.show', $community))
+            ->assertOk()
+            ->assertDontSee('name="body"', false)
+            ->assertDontSee('name="attachments[]"', false)
+            ->assertDontSee('data-community-post-attachment', false)
+            ->assertSee('data-community-post-submit-disabled', false)
+            ->assertSeeText('только участники сообщества видят эти посты');
     }
 
     public function test_community_detail_returns_404_for_hidden_non_member(): void

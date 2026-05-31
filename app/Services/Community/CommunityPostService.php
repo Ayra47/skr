@@ -27,6 +27,7 @@ final class CommunityPostService
      *     visibility?: string,
      *     ttl_seconds?: int|null,
      *     client_idempotency_key?: string|null,
+     *     has_attachments?: bool,
      * } $payload
      */
     public function publishPost(
@@ -56,8 +57,9 @@ final class CommunityPostService
         $body = filled($payload['body'] ?? null) ? trim((string) $payload['body']) : null;
         $isPlaintext = filled($body);
         $isEncrypted = filled($payload['ciphertext'] ?? null) && filled($payload['nonce'] ?? null);
+        $hasAttachments = (bool) ($payload['has_attachments'] ?? false);
 
-        if (! $isPlaintext && ! $isEncrypted) {
+        if (! $isPlaintext && ! $isEncrypted && ! $hasAttachments) {
             throw new InvalidArgumentException('Community post must include body or encrypted payload.');
         }
 
@@ -143,6 +145,7 @@ final class CommunityPostService
      *     visibility?: string,
      *     ttl_seconds?: int|null,
      *     client_idempotency_key?: string|null,
+     *     has_attachments?: bool,
      * } $payload
      */
     public function publishEncryptedPost(

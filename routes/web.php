@@ -89,6 +89,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/communities/{community}/topics/{topic}/posts', [CommunityPostController::class, 'store'])
         ->scopeBindings()
         ->name('communities.topics.posts.store');
+    Route::get('/communities/posts/{post}/attachments/{file}', [CommunityPostController::class, 'attachment'])
+        ->name('communities.posts.attachments.show');
+    Route::post('/communities/posts/{post}/poll/vote', [CommunityPostController::class, 'votePoll'])
+        ->name('communities.posts.poll.vote');
+    Route::delete('/communities/posts/{post}/poll/vote', [CommunityPostController::class, 'cancelPollVote'])
+        ->name('communities.posts.poll.vote.cancel');
 
     Route::post('/communities/members/{member}/keys', [CommunityKeyDeliveryController::class, 'store'])->name('communities.members.keys.store');
 

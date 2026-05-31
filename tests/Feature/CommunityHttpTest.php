@@ -4,15 +4,22 @@ namespace Tests\Feature;
 
 use App\Models\Community;
 use App\Models\CommunityDirectInvite;
+use App\Models\CommunityFile;
 use App\Models\CommunityInvite;
 use App\Models\CommunityJoinRequest;
 use App\Models\CommunityKeyEpoch;
 use App\Models\CommunityMember;
+use App\Models\CommunityPost;
 use App\Models\CommunityTopic;
 use App\Models\Friend;
+use App\Models\Poll;
 use App\Models\User;
 use App\Models\UserDeviceKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class CommunityHttpTest extends TestCase
@@ -47,7 +54,7 @@ class CommunityHttpTest extends TestCase
                 'name' => 'Test Community',
                 'visibility' => Community::VISIBILITY_PUBLIC,
                 'join_mode' => Community::JOIN_OPEN,
-                'member_limit' => 100,
+                'member_limit' => 500,
             ])
             ->assertCreated()
             ->assertJsonStructure(['success', 'community' => ['id', 'slug']]);
@@ -80,7 +87,7 @@ class CommunityHttpTest extends TestCase
                 'slug' => 'taken-slug',
                 'visibility' => Community::VISIBILITY_PUBLIC,
                 'join_mode' => Community::JOIN_OPEN,
-                'member_limit' => 100,
+                'member_limit' => 500,
             ])
             ->assertUnprocessable();
     }
@@ -491,6 +498,168 @@ class CommunityHttpTest extends TestCase
             'nonce' => null,
             'epoch_id' => null,
         ]);
+    }
+
+    public function test_publish_post_with_attachments_and_ttl_works_without_body(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->for($community)->for($user)->create(['role' => CommunityMember::ROLE_MEMBER, 'status' => CommunityMember::STATUS_ACTIVE]);
+        $topic = CommunityTopic::factory()->for($community)->create(['is_archived' => false]);
+        $document = UploadedFile::fake()->create('keys.pdf', 64, 'application/pdf');
+        $image = UploadedFile::fake()->image('cover.jpg');
+
+        $this->actingAs($user)
+            ->post(route('communities.topics.posts.store', [$community, $topic]), [
+                'body' => null,
+                'ttl_seconds' => 86400,
+                'attachments' => [$document, $image],
+            ])
+            ->assertRedirect(route('communities.show', ['community' => $community, 'topic' => $topic->id]));
+
+        $post = CommunityPost::query()->firstOrFail();
+        $files = $post->files()->orderBy('position')->get();
+
+        $this->assertCount(2, $files);
+        $this->assertSame(['keys.pdf', 'cover.jpg'], $files->pluck('name')->all());
+        $this->assertSame([1, 2], $files->pluck('position')->all());
+        $this->assertNull($files[0]->thumbnail_path);
+        $this->assertNotNull($files[1]->thumbnail_path);
+        $this->assertSame(2, $post->refresh()->attachments_count);
+        $this->assertSame(86400, $post->ttl_seconds);
+        $this->assertNotNull($post->expires_at);
+        Storage::disk('local')->assertExists($files[0]->path);
+        Storage::disk('local')->assertExists($files[1]->path);
+        Storage::disk('local')->assertExists($files[1]->thumbnail_path);
+    }
+
+    public function test_community_attachment_route_requires_membership(): void
+    {
+        Storage::fake('local');
+
+        $member = User::factory()->create();
+        $stranger = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->for($community)->for($member)->create(['status' => CommunityMember::STATUS_ACTIVE]);
+        $topic = CommunityTopic::factory()->for($community)->create();
+        $post = CommunityPost::factory()->for($community)->for($topic, 'topic')->for($member, 'author')->create([
+            'body' => 'file post',
+            'ciphertext' => null,
+            'nonce' => null,
+        ]);
+        $path = UploadedFile::fake()->create('keys.pdf', 64, 'application/pdf')->store('community-files', 'local');
+        $file = CommunityFile::factory()->for($community)->for($post, 'post')->create([
+            'uploaded_by' => $member->id,
+            'path' => $path,
+            'name' => 'keys.pdf',
+            'mime' => 'application/pdf',
+            'size' => 65536,
+            'position' => 1,
+        ]);
+
+        $this->actingAs($member)
+            ->get("/communities/posts/{$post->id}/attachments/{$file->id}")
+            ->assertOk();
+
+        $this->actingAs($stranger)
+            ->get("/communities/posts/{$post->id}/attachments/{$file->id}")
+            ->assertForbidden();
+    }
+
+    public function test_community_post_rejects_more_than_ten_attachments(): void
+    {
+        $user = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->for($community)->for($user)->create(['role' => CommunityMember::ROLE_MEMBER, 'status' => CommunityMember::STATUS_ACTIVE]);
+        $topic = CommunityTopic::factory()->for($community)->create(['is_archived' => false]);
+        $attachments = collect(range(1, 11))
+            ->map(fn (int $index) => UploadedFile::fake()->create("file-{$index}.txt", 1, 'text/plain'))
+            ->all();
+
+        $this->actingAs($user)
+            ->from(route('communities.show', ['community' => $community, 'topic' => $topic->id]))
+            ->post(route('communities.topics.posts.store', [$community, $topic]), [
+                'body' => null,
+                'attachments' => $attachments,
+            ])
+            ->assertRedirect(route('communities.show', ['community' => $community, 'topic' => $topic->id]))
+            ->assertSessionHasErrors('attachments');
+
+        $this->assertDatabaseCount('community_posts', 0);
+    }
+
+    public function test_publish_post_with_poll_creates_community_owned_poll(): void
+    {
+        $this->assertTrue(Schema::hasColumn('polls', 'community_post_id'));
+
+        $user = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->for($community)->for($user)->create(['role' => CommunityMember::ROLE_MEMBER, 'status' => CommunityMember::STATUS_ACTIVE]);
+        $topic = CommunityTopic::factory()->for($community)->create(['is_archived' => false]);
+
+        $this->actingAs($user)
+            ->post(route('communities.topics.posts.store', [$community, $topic]), [
+                'body' => 'choose one',
+                'poll_enabled' => '1',
+                'poll_mode' => Poll::MODE_MULTIPLE,
+                'poll_max_choices' => 2,
+                'poll_closes_in' => '24h',
+                'poll_options' => ['alpha', 'beta', ''],
+            ])
+            ->assertRedirect(route('communities.show', ['community' => $community, 'topic' => $topic->id]));
+
+        $post = CommunityPost::query()->firstOrFail();
+
+        $this->assertDatabaseHas('polls', [
+            'community_post_id' => $post->id,
+            'feed_post_id' => null,
+            'mode' => Poll::MODE_MULTIPLE,
+            'max_choices' => 2,
+        ]);
+        $this->assertDatabaseHas('poll_options', ['text' => 'alpha', 'position' => 1]);
+        $this->assertDatabaseHas('poll_options', ['text' => 'beta', 'position' => 2]);
+    }
+
+    public function test_community_poll_vote_and_cancel_routes_work(): void
+    {
+        $this->assertTrue(Route::has('communities.posts.poll.vote'));
+        $this->assertTrue(Route::has('communities.posts.poll.vote.cancel'));
+        $this->assertTrue(Schema::hasColumn('polls', 'community_post_id'));
+
+        $member = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->for($community)->for($member)->create(['status' => CommunityMember::STATUS_ACTIVE]);
+        $topic = CommunityTopic::factory()->for($community)->create();
+        $post = CommunityPost::factory()->for($community)->for($topic, 'topic')->for($member, 'author')->create([
+            'body' => 'vote post',
+            'ciphertext' => null,
+            'nonce' => null,
+        ]);
+        $poll = $post->poll()->create([
+            'mode' => Poll::MODE_SINGLE,
+            'secret' => str_repeat('a', 64),
+        ]);
+        $option = $poll->options()->create([
+            'text' => 'alpha',
+            'position' => 1,
+            'votes_count' => 0,
+        ]);
+
+        $this->actingAs($member)
+            ->postJson(route('communities.posts.poll.vote', $post), [
+                'option_ids' => [$option->id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('total_votes', 1)
+            ->assertJsonPath('voted_option_ids.0', $option->id);
+
+        $this->actingAs($member)
+            ->deleteJson(route('communities.posts.poll.vote.cancel', $post))
+            ->assertOk()
+            ->assertJsonPath('total_votes', 0)
+            ->assertJsonPath('voted_option_ids', []);
     }
 
     public function test_publish_post_without_body_still_works(): void

@@ -43,7 +43,7 @@ class Community extends Model
 
     public const POSTING_POLICY_MODERATORS_ONLY = 'moderators_only';
 
-    public const ALLOWED_MEMBER_LIMITS = [5, 50, 100, 500, 1000, 5000];
+    public const ALLOWED_MEMBER_LIMITS = [5, 50, 500, 5000];
 
     public const ALLOWED_TTL_SECONDS = [3600, 86400, 604800];
 

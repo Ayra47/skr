@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['feed_post_id', 'mode', 'max_choices', 'closes_at', 'secret'])]
+#[Fillable(['feed_post_id', 'community_post_id', 'mode', 'max_choices', 'closes_at', 'secret'])]
 class Poll extends Model
 {
     use SoftDeletes;
@@ -28,6 +28,11 @@ class Poll extends Model
     public function post(): BelongsTo
     {
         return $this->belongsTo(FeedPost::class, 'feed_post_id');
+    }
+
+    public function communityPost(): BelongsTo
+    {
+        return $this->belongsTo(CommunityPost::class, 'community_post_id');
     }
 
     public function options(): HasMany

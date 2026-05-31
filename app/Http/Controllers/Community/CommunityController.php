@@ -52,8 +52,13 @@ class CommunityController extends Controller
 
         $selectedTopic = $this->selectedTopic($request, $topics);
         $posts = $selectedTopic
-            ? $selectedTopic->posts()->with(['author'])->orderByDesc('created_at')->limit(50)->get()
+            ? $selectedTopic->posts()->with(['author', 'files', 'poll.options'])->orderByDesc('created_at')->limit(50)->get()
             : collect();
+        $pollVotedOptionIds = $posts
+            ->pluck('poll')
+            ->filter()
+            ->mapWithKeys(fn ($poll) => [$poll->id => $poll->votedOptionIds($user->id)])
+            ->all();
 
         $members = $community->members()->with('user')->orderBy('role')->orderBy('created_at')->get();
         $friends = $user->friends->merge($user->friendOf)->unique('id')->sortBy('login')->values();
@@ -65,10 +70,12 @@ class CommunityController extends Controller
             'selectedTopic' => $selectedTopic,
             'posts' => $posts,
             'members' => $members,
+            'pollVotedOptionIds' => $pollVotedOptionIds,
             'latestEpoch' => CommunityKeyEpoch::where('community_id', $community->id)->orderByDesc('epoch_number')->first(),
             'friends' => $friends,
             'canInvite' => $this->policy->canInvite($user, $community),
             'canManageTopics' => $this->policy->canManageTopic($user, $community),
+            'canCompose' => $selectedTopic !== null && $this->policy->canPostInTopic($user, $selectedTopic),
         ]);
     }
 

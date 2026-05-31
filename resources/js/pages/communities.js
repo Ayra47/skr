@@ -1,8 +1,10 @@
 import "../../css/pages/communities.scss";
 import "../app";
+import { initPoll } from "../poll";
 import { initAccentOnLoad } from "../utils/accent.js";
 import { initThemeOnLoad } from "../utils/theme.js";
 
+initPoll();
 initThemeOnLoad();
 initAccentOnLoad();
 
@@ -77,6 +79,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const gotoBtn    = document.getElementById("cmWizGoto");
         const limitRange = /** @type {HTMLInputElement|null} */ (document.getElementById("cmWizLimitRange"));
         const limitValue = document.getElementById("cmWizLimitValue");
+        const limitOptions = limitRange?.dataset.values?.split(",") ?? ["5", "50", "500", "5000", ""];
 
         // ── Navigation ───────────────────────────────────────────────────────
         function goToStep(n) {
@@ -178,10 +181,14 @@ document.addEventListener("DOMContentLoaded", () => {
         initRadioCards("cmWizPostingPolicy", (v) => { selPostingPolicy = v; });
         initBtnGroup("cmWizTtl",   (v) => { selTtl = v; });
 
-        limitRange?.addEventListener("input", () => {
-            selLimit = limitRange.value;
-            if (limitValue) limitValue.textContent = selLimit;
-        });
+        function updateMemberLimit() {
+            if (!limitRange) return;
+            selLimit = limitOptions[parseInt(limitRange.value, 10)] ?? "";
+            if (limitValue) limitValue.textContent = selLimit === "" ? "Безлимит" : selLimit;
+        }
+
+        updateMemberLimit();
+        limitRange?.addEventListener("input", updateMemberLimit);
 
         // ── Submit wizard ────────────────────────────────────────────────────
         async function submitWizard() {
@@ -394,8 +401,8 @@ document.addEventListener("DOMContentLoaded", () => {
             resetRadioCards("cmWizInvitePolicy",  "moderators_only");
             resetRadioCards("cmWizPostingPolicy", "everyone");
             resetBtnGroup("cmWizTtl",   "86400");
-            if (limitRange) limitRange.value = selLimit;
-            if (limitValue) limitValue.textContent = selLimit;
+            if (limitRange) limitRange.value = "1";
+            updateMemberLimit();
 
             // Stop countdown
             if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
@@ -474,7 +481,243 @@ document.addEventListener("DOMContentLoaded", () => {
         joinSubmit.disabled = false;
         joinSubmit.textContent = "Войти";
     });
+
+    // ── Community detail helpers ─────────────────────────────────────────────
+    document.querySelectorAll("[data-community-post-composer]").forEach(initCommunityPostComposer);
+    initCommunityGallery();
+
+    const memberSearch = /** @type {HTMLInputElement|null} */ (document.querySelector("[data-community-member-search]"));
+    const memberRows = document.querySelectorAll("[data-community-member]");
+    memberSearch?.addEventListener("input", () => {
+        const query = memberSearch.value.trim().toLowerCase();
+        memberRows.forEach((row) => {
+            const haystack = row.getAttribute("data-community-member") ?? "";
+            row.hidden = query !== "" && !haystack.includes(query);
+        });
+    });
 });
+
+function initCommunityGallery() {
+    document.addEventListener("click", (event) => {
+        const thumb = event.target instanceof HTMLElement ? event.target.closest("[data-feed-gallery-thumb]") : null;
+        if (!(thumb instanceof HTMLButtonElement)) return;
+
+        const gallery = thumb.closest("[data-feed-gallery]");
+        const index = thumb.dataset.galleryIndex;
+        if (!(gallery instanceof HTMLElement) || index === undefined) return;
+
+        gallery.querySelectorAll("[data-feed-gallery-main-item]").forEach((item) => {
+            if (!(item instanceof HTMLElement)) return;
+            const active = item.dataset.galleryIndex === index;
+            item.hidden = !active;
+            item.classList.toggle("active", active);
+        });
+
+        gallery.querySelectorAll("[data-feed-gallery-thumb]").forEach((item) => {
+            item.classList.toggle("active", item === thumb);
+        });
+    });
+}
+
+function initCommunityPostComposer(form) {
+    const textarea = /** @type {HTMLTextAreaElement|null} */ (form.querySelector("[data-community-post-textarea]"));
+    const submit = /** @type {HTMLButtonElement|null} */ (form.querySelector("[data-community-post-submit]"));
+    const previewBox = /** @type {HTMLElement|null} */ (form.querySelector("[data-community-post-attachment-previews]"));
+    const fileInputs = Array.from(form.querySelectorAll("[data-community-post-attachment]"))
+        .filter((input) => input instanceof HTMLInputElement);
+    const pollToggle = /** @type {HTMLButtonElement|null} */ (form.querySelector("[data-community-post-poll-toggle]"));
+    const pollPanel = /** @type {HTMLElement|null} */ (form.querySelector("[data-community-post-poll-panel]"));
+    const pollEnabled = /** @type {HTMLInputElement|null} */ (form.querySelector("[data-community-post-poll-enabled]"));
+    const pollOptions = /** @type {HTMLElement|null} */ (form.querySelector("[data-community-post-poll-options]"));
+    const pollAdd = /** @type {HTMLButtonElement|null} */ (form.querySelector("[data-community-post-poll-add]"));
+    const pollDate = /** @type {HTMLInputElement|null} */ (form.querySelector("[data-community-post-poll-date]"));
+
+    const resizeTextarea = () => {
+        if (!textarea) return;
+        textarea.style.height = "auto";
+        textarea.style.height = `${textarea.scrollHeight}px`;
+    };
+
+    const selectedFiles = () => fileInputs.flatMap((input) => Array.from(input.files ?? []));
+
+    const updateSubmitState = () => {
+        if (!submit) return;
+        const hasText = (textarea?.value.trim().length ?? 0) > 0;
+        submit.disabled = !hasText && selectedFiles().length === 0;
+    };
+
+    const renderAttachmentPreviews = () => {
+        if (!previewBox) return;
+
+        previewBox.innerHTML = "";
+        const files = selectedFiles();
+        previewBox.hidden = files.length === 0;
+
+        fileInputs.forEach((input, inputIndex) => {
+            Array.from(input.files ?? []).forEach((file, fileIndex) => {
+                const item = document.createElement("div");
+                item.className = "cm-attachment-preview";
+
+                const media = document.createElement("span");
+                media.className = "cm-attachment-preview-media";
+
+                if (file.type.startsWith("image/")) {
+                    const img = document.createElement("img");
+                    img.src = URL.createObjectURL(file);
+                    img.alt = "";
+                    img.onload = () => URL.revokeObjectURL(img.src);
+                    media.append(img);
+                } else if (file.type.startsWith("video/")) {
+                    const video = document.createElement("video");
+                    video.src = URL.createObjectURL(file);
+                    video.muted = true;
+                    video.preload = "metadata";
+                    video.onloadeddata = () => URL.revokeObjectURL(video.src);
+                    media.append(video);
+                } else {
+                    media.classList.add("is-file");
+                }
+
+                const name = document.createElement("strong");
+                name.textContent = file.name;
+
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.textContent = "×";
+                remove.setAttribute("aria-label", "Удалить вложение");
+                remove.dataset.inputIndex = String(inputIndex);
+                remove.dataset.fileIndex = String(fileIndex);
+
+                item.append(media, name, remove);
+                previewBox.append(item);
+            });
+        });
+    };
+
+    const removeFile = (inputIndex, fileIndex) => {
+        const input = fileInputs[inputIndex];
+        if (!input || !input.files) return;
+
+        const transfer = new DataTransfer();
+        Array.from(input.files).forEach((file, index) => {
+            if (index !== fileIndex) {
+                transfer.items.add(file);
+            }
+        });
+        input.files = transfer.files;
+        renderAttachmentPreviews();
+        updateSubmitState();
+    };
+
+    textarea?.addEventListener("input", () => {
+        resizeTextarea();
+        updateSubmitState();
+    });
+
+    fileInputs.forEach((input) => {
+        input.addEventListener("change", () => {
+            renderAttachmentPreviews();
+            updateSubmitState();
+        });
+    });
+
+    previewBox?.addEventListener("click", (event) => {
+        const button = event.target instanceof HTMLElement
+            ? event.target.closest("button[data-input-index][data-file-index]")
+            : null;
+        if (!(button instanceof HTMLButtonElement)) return;
+        removeFile(Number(button.dataset.inputIndex), Number(button.dataset.fileIndex));
+    });
+
+    pollToggle?.addEventListener("click", () => {
+        if (!pollPanel || !pollEnabled) return;
+        const opening = pollPanel.hidden;
+        pollPanel.hidden = !opening;
+        pollEnabled.value = opening ? "1" : "0";
+        pollToggle.classList.toggle("is-active", opening);
+        pollToggle.setAttribute("aria-pressed", opening ? "true" : "false");
+        if (opening) {
+            pollOptions?.querySelector("input")?.focus();
+        }
+    });
+
+    pollAdd?.addEventListener("click", () => {
+        if (!pollOptions) return;
+        const count = pollOptions.querySelectorAll(".cm-poll-option-row").length;
+        if (count >= 10) return;
+
+        const row = document.createElement("div");
+        row.className = "cm-poll-option-row";
+        row.innerHTML = `
+            <input class="cm-poll-option-input" type="text" name="poll_options[]" maxlength="100" placeholder="Вариант ${count + 1}">
+            <button class="cm-poll-remove" type="button" aria-label="Удалить вариант">×</button>
+        `;
+        pollOptions.append(row);
+        updatePollRemoveButtons(pollOptions);
+        row.querySelector("input")?.focus();
+    });
+
+    pollOptions?.addEventListener("click", (event) => {
+        const button = event.target instanceof HTMLElement ? event.target.closest(".cm-poll-remove") : null;
+        if (!(button instanceof HTMLButtonElement) || !pollOptions) return;
+        if (pollOptions.querySelectorAll(".cm-poll-option-row").length <= 2) return;
+        button.closest(".cm-poll-option-row")?.remove();
+        updatePollOptionPlaceholders(pollOptions);
+        updatePollRemoveButtons(pollOptions);
+    });
+
+    form.querySelectorAll(".cm-poll-mode input, .cm-poll-expires input").forEach((input) => {
+        input.addEventListener("change", () => {
+            syncRadioPills(form);
+            if (pollDate) {
+                const custom = form.querySelector('input[name="poll_closes_in"][value="custom"]');
+                pollDate.hidden = !(custom instanceof HTMLInputElement && custom.checked);
+            }
+        });
+    });
+
+    resizeTextarea();
+    updateSubmitState();
+    if (pollOptions) {
+        updatePollRemoveButtons(pollOptions);
+    }
+    syncRadioPills(form);
+}
+
+function updatePollOptionPlaceholders(container) {
+    container.querySelectorAll(".cm-poll-option-input").forEach((input, index) => {
+        input.setAttribute("placeholder", `Вариант ${index + 1}`);
+    });
+}
+
+function updatePollRemoveButtons(container) {
+    const rows = container.querySelectorAll(".cm-poll-option-row");
+    rows.forEach((row, index) => {
+        let button = row.querySelector(".cm-poll-remove");
+        if (rows.length <= 2) {
+            button?.remove();
+            return;
+        }
+
+        if (!button) {
+            button = document.createElement("button");
+            button.className = "cm-poll-remove";
+            button.type = "button";
+            button.textContent = "×";
+            button.setAttribute("aria-label", "Удалить вариант");
+            row.append(button);
+        }
+
+        row.querySelector(".cm-poll-option-input")?.setAttribute("placeholder", `Вариант ${index + 1}`);
+    });
+}
+
+function syncRadioPills(scope) {
+    scope.querySelectorAll(".cm-poll-mode label, .cm-poll-expires label").forEach((label) => {
+        const input = label.querySelector("input");
+        label.classList.toggle("is-active", input instanceof HTMLInputElement && input.checked);
+    });
+}
 
 function showError(el, msg) {
     if (!el) return;

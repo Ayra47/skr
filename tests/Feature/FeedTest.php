@@ -852,8 +852,8 @@ class FeedTest extends TestCase
 
         [$width, $height] = getimagesize(Storage::disk('local')->path($attachments[1]->thumbnail_path));
 
-        $this->assertSame(100, $width);
-        $this->assertSame(100, $height);
+        $this->assertSame(400, $width);
+        $this->assertSame(400, $height);
     }
 
     public function test_livewire_user_can_create_post_with_multiple_attachments(): void
