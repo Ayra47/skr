@@ -46,7 +46,7 @@ class RegisterController extends Controller
 
         Auth::login($user);
 
-        return redirect('/');
+        return redirect()->intended('/');
     }
 
     private function generatePseudonym(): string

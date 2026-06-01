@@ -21,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withBroadcasting(__DIR__.'/../routes/channels.php')
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontFlash('backup_code');
+
         $exceptions->render(function (InvalidArgumentException $e, Request $request) {
             if ($request->expectsJson()) {
                 return response()->json(['message' => $e->getMessage()], 422);

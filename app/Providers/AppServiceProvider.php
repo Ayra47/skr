@@ -3,8 +3,12 @@
 namespace App\Providers;
 
 use App\Services\LoginUserProvider;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,6 +27,24 @@ class AppServiceProvider extends ServiceProvider
     {
         Auth::provider('login', function ($app, array $config) {
             return new LoginUserProvider;
+        });
+
+        RateLimiter::for('password-login', function (Request $request) {
+            $login = $request->input('login');
+            $loginKey = is_string($login) ? Str::lower($login) : '';
+
+            return Limit::perMinute(5)->by(
+                $loginKey.'|'.$request->ip()
+            );
+        });
+
+        RateLimiter::for('backup-login', function (Request $request) {
+            $login = $request->input('login');
+            $loginKey = is_string($login) ? Str::lower($login) : '';
+
+            return Limit::perMinute(5)->by(
+                $loginKey.'|'.$request->ip()
+            );
         });
     }
 }
