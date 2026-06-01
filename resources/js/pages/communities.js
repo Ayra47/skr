@@ -79,7 +79,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const gotoBtn    = document.getElementById("cmWizGoto");
         const limitRange = /** @type {HTMLInputElement|null} */ (document.getElementById("cmWizLimitRange"));
         const limitValue = document.getElementById("cmWizLimitValue");
-        const limitOptions = limitRange?.dataset.values?.split(",") ?? ["5", "50", "500", "5000", ""];
+        const limitOptions = limitRange?.dataset.values?.split(",") ?? ["5", "50", "100", "500", "1000", "5000", ""];
 
         // ── Navigation ───────────────────────────────────────────────────────
         function goToStep(n) {
@@ -484,6 +484,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // ── Community detail helpers ─────────────────────────────────────────────
     document.querySelectorAll("[data-community-post-composer]").forEach(initCommunityPostComposer);
+    document.querySelectorAll("[data-community-settings-form]").forEach(initCommunitySettingsForm);
     initCommunityGallery();
 
     const memberSearch = /** @type {HTMLInputElement|null} */ (document.querySelector("[data-community-member-search]"));
@@ -496,6 +497,43 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 });
+
+function initCommunitySettingsForm(form) {
+    const avatarInput = /** @type {HTMLInputElement|null} */ (form.querySelector("[data-community-avatar-input]"));
+    const avatarPreview = /** @type {HTMLElement|null} */ (form.querySelector("[data-community-avatar-preview]"));
+    const memberLimit = /** @type {HTMLSelectElement|null} */ (form.querySelector("[data-community-member-limit]"));
+    const warning = /** @type {HTMLElement|null} */ (form.querySelector("[data-community-member-limit-warning]"));
+    const activeMembers = parseInt(form.dataset.activeMembers ?? "0", 10);
+
+    avatarInput?.addEventListener("change", () => {
+        const file = avatarInput.files?.[0];
+        if (!file || !avatarPreview) return;
+
+        const url = URL.createObjectURL(file);
+        avatarPreview.innerHTML = "";
+
+        const image = document.createElement("img");
+        image.src = url;
+        image.alt = "";
+        image.onload = () => URL.revokeObjectURL(url);
+        avatarPreview.append(image);
+    });
+
+    const syncLimitWarning = () => {
+        if (!memberLimit || !warning) return;
+
+        const limit = memberLimit.value === "" ? null : parseInt(memberLimit.value, 10);
+        const isBelowCurrentCount = limit !== null && limit < activeMembers;
+
+        warning.hidden = !isBelowCurrentCount;
+        warning.textContent = isBelowCurrentCount
+            ? `Текущих участников: ${activeMembers}. Новые вступления остановятся, существующие участники останутся.`
+            : "";
+    };
+
+    memberLimit?.addEventListener("change", syncLimitWarning);
+    syncLimitWarning();
+}
 
 function initCommunityGallery() {
     document.addEventListener("click", (event) => {

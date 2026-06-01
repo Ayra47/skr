@@ -39,6 +39,7 @@
                 'community' => $community,
                 'membership' => $memberships->get($community->id),
                 'isAdmin' => $adminCommunityIds->has($community->id),
+                'memberLimitReached' => $community->hasReachedMemberLimit(),
             ])
         @empty
             <div class="community-empty">

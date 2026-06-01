@@ -2,6 +2,14 @@
     $user = Auth::user();
     $isActiveMember = $membership?->status === \App\Models\CommunityMember::STATUS_ACTIVE;
     $canCompose = (bool) ($canCompose ?? false);
+    $canManageSettings = (bool) ($canManageSettings ?? false);
+    $memberRoleActions = $memberRoleActions ?? [];
+    $memberLimitReached = (bool) ($memberLimitReached ?? false);
+    $settingsVisibilityOptions = $settingsVisibilityOptions ?? [];
+    $settingsInvitePolicyOptions = $settingsInvitePolicyOptions ?? [];
+    $settingsTtlOptions = $settingsTtlOptions ?? [];
+    $settingsMemberLimitOptions = $settingsMemberLimitOptions ?? [];
+    $communityAvatarUrl = $community->avatar_path ? asset('storage/'.$community->avatar_path) : null;
     $visibilityLabel = match ($community->visibility) {
         \App\Models\Community::VISIBILITY_PUBLIC => 'публичное',
         \App\Models\Community::VISIBILITY_HIDDEN => 'скрытое',
@@ -203,7 +211,11 @@
         @endif
 
         <section class="cm-hero" aria-label="Сообщество {{ $community->name }}">
-            <div class="cm-hero-avatar" aria-hidden="true">◇</div>
+            @if ($communityAvatarUrl)
+                <img class="cm-hero-avatar cm-hero-avatar-img" src="{{ $communityAvatarUrl }}" alt="{{ $community->name }}">
+            @else
+                <div class="cm-hero-avatar" aria-hidden="true">◇</div>
+            @endif
 
             <div class="cm-hero-copy">
                 <div class="cm-breadcrumb">
@@ -221,13 +233,21 @@
                     <span>{{ $postsToday }} сегодня</span>
                     <span>{{ $createdLabel }}</span>
                     <span>{{ $ttlLabel }}</span>
+                    @if ($community->member_limit)
+                        <span>{{ $activeMembers->count() }}/{{ $community->member_limit }} лимит</span>
+                    @endif
                     <span>{{ $membership?->status ?? 'observer' }} · {{ $roleLabel }}</span>
                 </div>
+                @if ($memberLimitReached)
+                    <div class="cm-full-state">Лимит участников достигнут</div>
+                @endif
             </div>
 
             <div class="cm-hero-actions" aria-label="Действия сообщества">
                 @if (! $membership)
-                    @if ($community->join_mode === \App\Models\Community::JOIN_OPEN)
+                    @if ($memberLimitReached)
+                        <span class="cm-primary-btn is-disabled">Мест нет</span>
+                    @elseif ($community->join_mode === \App\Models\Community::JOIN_OPEN)
                         <form method="POST" action="{{ route('communities.join', $community) }}">
                             @csrf
                             <button type="submit" class="cm-primary-btn">Подписаться</button>
@@ -492,6 +512,7 @@
                             \App\Models\CommunityMember::ROLE_MODERATOR => 'mod',
                             default => null,
                         };
+                        $roleActions = $memberRoleActions[$member->id] ?? ['can_promote' => false, 'can_demote' => false];
                     @endphp
                     <div class="cm-member-row {{ $isSelf ? 'is-you' : '' }}" data-community-member="{{ mb_strtolower($memberName.' '.$memberFingerprint.' '.$member->role) }}">
                         <span class="cm-member-avatar" style="--member-hue: {{ (($loop->index * 47) + 186) % 360 }};">
@@ -510,6 +531,23 @@
                                 <em>you</em>
                             @endif
                         </span>
+                        @if ($roleActions['can_promote'] || $roleActions['can_demote'])
+                            <span class="cm-member-role-actions">
+                                @if ($roleActions['can_promote'])
+                                    <form method="POST" action="{{ route('communities.members.promote', [$community, $member]) }}">
+                                        @csrf
+                                        <button type="submit">Сделать админом</button>
+                                    </form>
+                                @endif
+                                @if ($roleActions['can_demote'])
+                                    <form method="POST" action="{{ route('communities.members.demote', [$community, $member]) }}">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit">Убрать админа</button>
+                                    </form>
+                                @endif
+                            </span>
+                        @endif
                     </div>
                 @empty
                     <p class="cm-muted">участников пока нет</p>
@@ -518,6 +556,77 @@
         </section>
 
         <p class="cm-fingerprint-note">fingerprint — публичный отпечаток ключа</p>
+
+        @if ($canManageSettings)
+            @php
+                $currentTtl = $community->default_post_ttl_seconds === null ? '' : (string) $community->default_post_ttl_seconds;
+                $currentMemberLimit = $community->member_limit === null ? '' : (string) $community->member_limit;
+            @endphp
+            <section class="cm-settings-panel" aria-label="Настройки сообщества">
+                <h2>Настройки сообщества</h2>
+                <form method="POST" action="{{ route('communities.settings.update', $community) }}" class="community-form cm-settings-form" enctype="multipart/form-data" data-community-settings-form data-active-members="{{ $activeMembers->count() }}">
+                    @csrf
+                    @method('PATCH')
+
+                    <label class="cm-settings-avatar-field">
+                        <span>Фото</span>
+                        <input name="avatar" type="file" accept="image/jpeg,image/png,image/gif,image/webp" data-community-avatar-input>
+                        <span class="cm-settings-avatar-preview" data-community-avatar-preview>
+                            @if ($communityAvatarUrl)
+                                <img src="{{ $communityAvatarUrl }}" alt="">
+                            @else
+                                {{ mb_strtoupper(mb_substr($community->name, 0, 1)) }}
+                            @endif
+                        </span>
+                    </label>
+
+                    <label>
+                        <span>Описание</span>
+                        <textarea name="description" rows="3" maxlength="2000">{{ old('description', $community->description) }}</textarea>
+                    </label>
+
+                    <label>
+                        <span>Кто может приглашать</span>
+                        <select name="invite_policy">
+                            @foreach ($settingsInvitePolicyOptions as $value => $label)
+                                <option value="{{ $value }}" @selected(old('invite_policy', $community->invite_policy) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+
+                    <label>
+                        <span>Видимость</span>
+                        <select name="visibility">
+                            @foreach ($settingsVisibilityOptions as $value => $label)
+                                <option value="{{ $value }}" @selected(old('visibility', $community->visibility) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+
+                    <label>
+                        <span>Срок жизни постов</span>
+                        <select name="default_post_ttl_seconds">
+                            @foreach ($settingsTtlOptions as $value => $label)
+                                <option value="{{ $value }}" @selected((string) old('default_post_ttl_seconds', $currentTtl) === (string) $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+
+                    <label>
+                        <span>Лимит участников</span>
+                        <select name="member_limit" data-community-member-limit>
+                            @foreach ($settingsMemberLimitOptions as $value => $label)
+                                <option value="{{ $value }}" @selected((string) old('member_limit', $currentMemberLimit) === (string) $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+
+                    <p class="cm-settings-warning" data-community-member-limit-warning hidden></p>
+
+                    <button type="submit" class="cm-primary-btn">Сохранить настройки</button>
+                </form>
+            </section>
+        @endif
 
         @if ($canInvite)
             <section class="cm-invite-panel" id="communityInvitePanel">

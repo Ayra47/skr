@@ -12,8 +12,10 @@ use App\Http\Controllers\Community\CommunityDirectInviteController;
 use App\Http\Controllers\Community\CommunityInviteController;
 use App\Http\Controllers\Community\CommunityJoinController;
 use App\Http\Controllers\Community\CommunityKeyDeliveryController;
+use App\Http\Controllers\Community\CommunityMemberRoleController;
 use App\Http\Controllers\Community\CommunityPostController;
 use App\Http\Controllers\Community\CommunityReadStateController;
+use App\Http\Controllers\Community\CommunitySettingsController;
 use App\Http\Controllers\Community\CommunityTopicController;
 use App\Http\Controllers\FeedController;
 use App\Http\Controllers\FriendsController;
@@ -82,6 +84,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/communities/{community}/join-requests', [CommunityJoinController::class, 'requestJoin'])->name('communities.join-requests.store');
     Route::post('/communities/join-requests/{joinRequest}/approve', [CommunityJoinController::class, 'approveJoinRequest'])->name('communities.join-requests.approve');
     Route::post('/communities/join-requests/{joinRequest}/reject', [CommunityJoinController::class, 'rejectJoinRequest'])->name('communities.join-requests.reject');
+
+    Route::patch('/communities/{community}/settings', [CommunitySettingsController::class, 'update'])->name('communities.settings.update');
+    Route::post('/communities/{community}/members/{member}/admin', [CommunityMemberRoleController::class, 'promote'])->name('communities.members.promote');
+    Route::delete('/communities/{community}/members/{member}/admin', [CommunityMemberRoleController::class, 'demote'])->name('communities.members.demote');
 
     Route::post('/communities/{community}/topics', [CommunityTopicController::class, 'store'])->name('communities.topics.store');
     Route::patch('/communities/topics/{topic}/archive', [CommunityTopicController::class, 'archive'])->name('communities.topics.archive');

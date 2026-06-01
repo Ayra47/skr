@@ -14,7 +14,6 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
-use RuntimeException;
 
 final class CommunityDirectInviteService
 {
@@ -107,8 +106,15 @@ final class CommunityDirectInviteService
                 throw new InvalidArgumentException('User is already a member or pending key delivery.');
             }
 
-            if ($community->member_limit !== null && $community->member_count >= $community->member_limit) {
-                throw new RuntimeException('Community has reached its member limit.');
+            if ($community->member_limit !== null) {
+                $activeMemberCount = CommunityMember::query()
+                    ->where('community_id', $community->id)
+                    ->where('status', CommunityMember::STATUS_ACTIVE)
+                    ->count();
+
+                if ($activeMemberCount >= $community->member_limit) {
+                    throw new InvalidArgumentException('Community has reached its member limit.');
+                }
             }
 
             $member = CommunityMember::create([

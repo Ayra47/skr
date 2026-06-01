@@ -5,6 +5,8 @@
     $initial = mb_strtoupper(mb_substr($community->name, 0, 1));
     $isPrivate = $community->visibility !== \App\Models\Community::VISIBILITY_PUBLIC;
     $memberCount = (int) $community->member_count;
+    $avatarUrl = $community->avatar_path ? asset('storage/'.$community->avatar_path) : null;
+    $memberLimitReached = (bool) ($memberLimitReached ?? false);
     $memberWord = match (true) {
         $memberCount === 1 => 'участник',
         $memberCount < 5 => 'участника',
@@ -13,10 +15,16 @@
 @endphp
 
 <a class="community-card" href="{{ route('communities.show', $community) }}" wire:navigate>
-    <span class="community-card-avatar"
-        style="background: linear-gradient(135deg, oklch(0.34 0.07 {{ $tint }}), oklch(0.18 0.05 {{ $tintEnd }}));">
-        {{ $initial }}
-    </span>
+    @if ($avatarUrl)
+        <span class="community-card-avatar has-image">
+            <img src="{{ $avatarUrl }}" alt="{{ $community->name }}">
+        </span>
+    @else
+        <span class="community-card-avatar"
+            style="background: linear-gradient(135deg, oklch(0.34 0.07 {{ $tint }}), oklch(0.18 0.05 {{ $tintEnd }}));">
+            {{ $initial }}
+        </span>
+    @endif
 
     <span class="community-card-body">
         <span class="community-card-row">
@@ -35,6 +43,10 @@
 
             @if ($membership && $membership->status === \App\Models\CommunityMember::STATUS_PENDING_KEY_DELIVERY)
                 <span class="community-badge">ожидает ключ</span>
+            @endif
+
+            @if ($memberLimitReached)
+                <span class="community-badge">мест нет</span>
             @endif
         </span>
 

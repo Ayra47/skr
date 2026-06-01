@@ -43,7 +43,7 @@ class Community extends Model
 
     public const POSTING_POLICY_MODERATORS_ONLY = 'moderators_only';
 
-    public const ALLOWED_MEMBER_LIMITS = [5, 50, 500, 5000];
+    public const ALLOWED_MEMBER_LIMITS = [5, 50, 100, 500, 1000, 5000];
 
     public const ALLOWED_TTL_SECONDS = [3600, 86400, 604800];
 
@@ -95,5 +95,16 @@ class Community extends Model
     public function auditLog(): HasMany
     {
         return $this->hasMany(CommunityAuditLog::class);
+    }
+
+    public function hasReachedMemberLimit(): bool
+    {
+        if ($this->member_limit === null) {
+            return false;
+        }
+
+        return $this->members()
+            ->where('status', CommunityMember::STATUS_ACTIVE)
+            ->count() >= $this->member_limit;
     }
 }

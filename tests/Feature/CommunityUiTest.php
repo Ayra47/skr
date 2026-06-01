@@ -140,13 +140,14 @@ class CommunityUiTest extends TestCase
         $this->actingAs($user)
             ->get(route('communities.index'))
             ->assertOk()
-            ->assertSee('data-values="5,50,500,5000,"', false)
+            ->assertSee('data-values="5,50,100,500,1000,5000,"', false)
             ->assertSeeText('5')
             ->assertSeeText('50')
+            ->assertSeeText('100')
             ->assertSeeText('500')
+            ->assertSeeText('1000')
             ->assertSeeText('5000')
             ->assertSeeText('Безлимит')
-            ->assertDontSeeText('100')
             ->assertDontSeeText('250');
     }
 
@@ -611,6 +612,106 @@ class CommunityUiTest extends TestCase
             ->get(route('communities.show', $community))
             ->assertOk()
             ->assertDontSeeText('Пригласить друга');
+    }
+
+    public function test_owner_and_admin_see_settings_panel_and_member_role_actions(): void
+    {
+        $owner = User::factory()->create();
+        $admin = User::factory()->create();
+        $member = User::factory()->create(['login' => 'hermes']);
+        $community = Community::factory()->create(['name' => 'Admin Studio']);
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        CommunityMember::factory()->admin()->for($community)->for($admin)->create();
+        CommunityMember::factory()->for($community)->for($member)->create();
+
+        $this->actingAs($owner)
+            ->get(route('communities.show', $community))
+            ->assertOk()
+            ->assertSeeText('Настройки сообщества')
+            ->assertSee(route('communities.settings.update', $community), false)
+            ->assertSee(route('communities.members.promote', [$community, CommunityMember::where('user_id', $member->id)->firstOrFail()]), false)
+            ->assertSeeText('Сделать админом')
+            ->assertSeeText('Убрать админа');
+
+        $this->actingAs($admin)
+            ->get(route('communities.show', $community))
+            ->assertOk()
+            ->assertSeeText('Настройки сообщества')
+            ->assertSeeText('Сделать админом');
+    }
+
+    public function test_regular_member_does_not_see_settings_panel_or_role_actions(): void
+    {
+        $member = User::factory()->create();
+        $target = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->for($community)->for($member)->create();
+        CommunityMember::factory()->for($community)->for($target)->create();
+
+        $this->actingAs($member)
+            ->get(route('communities.show', $community))
+            ->assertOk()
+            ->assertDontSeeText('Настройки сообщества')
+            ->assertDontSeeText('Сделать админом')
+            ->assertDontSeeText('Убрать админа');
+    }
+
+    public function test_community_avatar_renders_in_card_and_detail_header(): void
+    {
+        $user = User::factory()->create();
+        $community = Community::factory()->create([
+            'name' => 'Avatar Studio',
+            'visibility' => Community::VISIBILITY_PUBLIC,
+            'avatar_path' => 'community_avatars/avatar-studio.webp',
+        ]);
+        CommunityMember::factory()->for($community)->for($user)->create();
+
+        $this->actingAs($user)
+            ->get(route('communities.index'))
+            ->assertOk()
+            ->assertSee('/storage/community_avatars/avatar-studio.webp', false);
+
+        $this->actingAs($user)
+            ->get(route('communities.show', $community))
+            ->assertOk()
+            ->assertSee('/storage/community_avatars/avatar-studio.webp', false)
+            ->assertSee('alt="Avatar Studio"', false);
+    }
+
+    public function test_full_community_disables_join_and_request_actions(): void
+    {
+        $user = User::factory()->create();
+        $openCommunity = Community::factory()->create([
+            'name' => 'Full Open Space',
+            'visibility' => Community::VISIBILITY_PUBLIC,
+            'join_mode' => Community::JOIN_OPEN,
+            'member_count' => 5,
+            'member_limit' => 5,
+        ]);
+        CommunityMember::factory()->count(5)->for($openCommunity)->create();
+
+        $this->actingAs($user)
+            ->get(route('communities.show', $openCommunity))
+            ->assertOk()
+            ->assertSeeText('Лимит участников достигнут')
+            ->assertDontSeeText('Подписаться')
+            ->assertDontSee(route('communities.join', $openCommunity), false);
+
+        $requestCommunity = Community::factory()->create([
+            'name' => 'Full Request Space',
+            'visibility' => Community::VISIBILITY_PUBLIC,
+            'join_mode' => Community::JOIN_REQUEST,
+            'member_count' => 5,
+            'member_limit' => 5,
+        ]);
+        CommunityMember::factory()->count(5)->for($requestCommunity)->create();
+
+        $this->actingAs($user)
+            ->get(route('communities.show', $requestCommunity))
+            ->assertOk()
+            ->assertSeeText('Лимит участников достигнут')
+            ->assertDontSeeText('Запросить вход')
+            ->assertDontSee(route('communities.join-requests.store', $requestCommunity), false);
     }
 
     private function befriend(User $first, User $second): void

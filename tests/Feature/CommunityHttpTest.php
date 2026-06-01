@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Community;
+use App\Models\CommunityAuditLog;
 use App\Models\CommunityDirectInvite;
 use App\Models\CommunityFile;
 use App\Models\CommunityInvite;
@@ -152,6 +153,183 @@ class CommunityHttpTest extends TestCase
     }
 
     // -------------------------------------------------------------------------
+    // PATCH /communities/{community}/settings — update limited settings
+    // -------------------------------------------------------------------------
+
+    public function test_owner_and_admin_can_update_allowed_community_settings(): void
+    {
+        $owner = User::factory()->create();
+        $admin = User::factory()->create();
+        $community = Community::factory()->create([
+            'description' => 'Old description',
+            'invite_policy' => Community::INVITE_POLICY_ALL_MEMBERS,
+            'visibility' => Community::VISIBILITY_PUBLIC,
+            'default_post_ttl_seconds' => null,
+            'member_limit' => 50,
+        ]);
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        CommunityMember::factory()->admin()->for($community)->for($admin)->create();
+
+        $this->actingAs($owner)
+            ->patchJson(route('communities.settings.update', $community), [
+                'description' => 'Owner description',
+                'invite_policy' => Community::INVITE_POLICY_MODERATORS_ONLY,
+                'visibility' => Community::VISIBILITY_PRIVATE,
+                'default_post_ttl_seconds' => 86400,
+                'member_limit' => 100,
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseHas('communities', [
+            'id' => $community->id,
+            'description' => 'Owner description',
+            'invite_policy' => Community::INVITE_POLICY_MODERATORS_ONLY,
+            'visibility' => Community::VISIBILITY_PRIVATE,
+            'default_post_ttl_seconds' => 86400,
+            'member_limit' => 100,
+        ]);
+
+        $this->actingAs($admin)
+            ->patchJson(route('communities.settings.update', $community), [
+                'description' => 'Admin description',
+            ])
+            ->assertOk()
+            ->assertJsonPath('community.description', 'Admin description');
+    }
+
+    public function test_member_cannot_update_community_settings_and_extra_fields_are_ignored(): void
+    {
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $community = Community::factory()->create([
+            'name' => 'Original name',
+            'join_mode' => Community::JOIN_OPEN,
+            'posting_policy' => Community::POSTING_POLICY_EVERYONE,
+        ]);
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        CommunityMember::factory()->for($community)->for($member)->create();
+
+        $this->actingAs($member)
+            ->patchJson(route('communities.settings.update', $community), ['description' => 'Nope'])
+            ->assertForbidden();
+
+        $this->actingAs($owner)
+            ->patchJson(route('communities.settings.update', $community), [
+                'description' => 'Allowed description',
+                'name' => 'Hijacked name',
+                'join_mode' => Community::JOIN_REQUEST,
+                'posting_policy' => Community::POSTING_POLICY_MODERATORS_ONLY,
+                'allow_posts_in_member_feed' => false,
+            ])
+            ->assertOk();
+
+        $community->refresh();
+        $this->assertSame('Original name', $community->name);
+        $this->assertSame(Community::JOIN_OPEN, $community->join_mode);
+        $this->assertSame(Community::POSTING_POLICY_EVERYONE, $community->posting_policy);
+        $this->assertTrue($community->allow_posts_in_member_feed);
+        $this->assertSame('Allowed description', $community->description);
+    }
+
+    public function test_community_avatar_upload_stores_new_avatar_and_replaces_old_one(): void
+    {
+        Storage::fake('public');
+
+        $owner = User::factory()->create();
+        $community = Community::factory()->create(['avatar_path' => 'community_avatars/old.webp']);
+        Storage::disk('public')->put('community_avatars/old.webp', 'old');
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+
+        $this->actingAs($owner)
+            ->from(route('communities.show', $community))
+            ->patch(route('communities.settings.update', $community), [
+                'avatar' => UploadedFile::fake()->image('avatar.png'),
+                'description' => 'With avatar',
+            ])
+            ->assertRedirect(route('communities.show', $community));
+
+        $community->refresh();
+        $this->assertNotNull($community->avatar_path);
+        $this->assertNotSame('community_avatars/old.webp', $community->avatar_path);
+        Storage::disk('public')->assertMissing('community_avatars/old.webp');
+        Storage::disk('public')->assertExists($community->avatar_path);
+    }
+
+    public function test_settings_update_logs_changed_field_names_only(): void
+    {
+        $owner = User::factory()->create();
+        $community = Community::factory()->create(['description' => 'Old']);
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+
+        $this->actingAs($owner)
+            ->patchJson(route('communities.settings.update', $community), [
+                'description' => 'New',
+                'visibility' => Community::VISIBILITY_PRIVATE,
+            ])
+            ->assertOk();
+
+        $log = CommunityAuditLog::where('community_id', $community->id)
+            ->where('action', CommunityAuditLog::ACTION_SETTINGS_UPDATED)
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertEqualsCanonicalizing(['description', 'visibility'], $log->payload['fields']);
+        $this->assertArrayNotHasKey('description', $log->payload);
+        $this->assertArrayNotHasKey('avatar_path', $log->payload);
+    }
+
+    public function test_lowering_member_limit_below_existing_count_preserves_existing_members(): void
+    {
+        $owner = User::factory()->create();
+        $community = Community::factory()->create(['member_count' => 7, 'member_limit' => 50]);
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        CommunityMember::factory()->count(6)->for($community)->create();
+
+        $this->actingAs($owner)
+            ->patchJson(route('communities.settings.update', $community), ['member_limit' => 5])
+            ->assertOk();
+
+        $this->assertSame(7, CommunityMember::where('community_id', $community->id)->where('status', CommunityMember::STATUS_ACTIVE)->count());
+        $this->assertSame(5, $community->fresh()->member_limit);
+    }
+
+    // -------------------------------------------------------------------------
+    // POST|DELETE /communities/{community}/members/{member}/admin
+    // -------------------------------------------------------------------------
+
+    public function test_promote_and_demote_admin_routes_enforce_permissions_and_scope(): void
+    {
+        $owner = User::factory()->create();
+        $regularActor = User::factory()->create();
+        $target = User::factory()->create();
+        $community = Community::factory()->create();
+        $otherCommunity = Community::factory()->create();
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        CommunityMember::factory()->for($community)->for($regularActor)->create();
+        $targetMember = CommunityMember::factory()->for($community)->for($target)->create();
+        $otherMember = CommunityMember::factory()->for($otherCommunity)->create();
+
+        $this->actingAs($regularActor)
+            ->postJson(route('communities.members.promote', [$community, $targetMember]))
+            ->assertForbidden();
+
+        $this->actingAs($owner)
+            ->postJson(route('communities.members.promote', [$community, $otherMember]))
+            ->assertNotFound();
+
+        $this->actingAs($owner)
+            ->postJson(route('communities.members.promote', [$community, $targetMember]))
+            ->assertOk()
+            ->assertJsonPath('member.role', CommunityMember::ROLE_ADMIN);
+
+        $this->actingAs($owner)
+            ->deleteJson(route('communities.members.demote', [$community, $targetMember]))
+            ->assertOk()
+            ->assertJsonPath('member.role', CommunityMember::ROLE_MEMBER);
+    }
+
+    // -------------------------------------------------------------------------
     // POST /communities/{community}/invites — generate invite
     // -------------------------------------------------------------------------
 
@@ -260,6 +438,24 @@ class CommunityHttpTest extends TestCase
         $this->assertEquals(CommunityDirectInvite::STATUS_ACCEPTED, $invite->fresh()->status);
     }
 
+    public function test_accept_direct_invite_is_blocked_when_community_is_full(): void
+    {
+        $invitee = User::factory()->create();
+        $community = Community::factory()->create(['member_count' => 5, 'member_limit' => 5]);
+        CommunityMember::factory()->count(5)->for($community)->create();
+        $invite = CommunityDirectInvite::factory()->pending()->for($community)->create(['invitee_id' => $invitee->id]);
+
+        $this->actingAs($invitee)
+            ->postJson(route('communities.direct-invites.accept', $invite))
+            ->assertUnprocessable();
+
+        $this->assertSame(CommunityDirectInvite::STATUS_PENDING, $invite->fresh()->status);
+        $this->assertDatabaseMissing('community_members', [
+            'community_id' => $community->id,
+            'user_id' => $invitee->id,
+        ]);
+    }
+
     public function test_decline_direct_invite_route_works(): void
     {
         $invitee = User::factory()->create();
@@ -304,6 +500,24 @@ class CommunityHttpTest extends TestCase
             ->assertJsonStructure(['success', 'member' => ['id', 'status']]);
     }
 
+    public function test_join_by_invite_is_blocked_when_community_is_full(): void
+    {
+        $owner = User::factory()->create();
+        $user = User::factory()->create();
+        $community = Community::factory()->create(['member_count' => 5, 'member_limit' => 5]);
+        CommunityMember::factory()->count(5)->for($community)->create();
+        $invite = CommunityInvite::factory()->for($community)->for($owner, 'creator')->create();
+
+        $this->actingAs($user)
+            ->postJson(route('communities.join-by-invite'), ['code' => $invite->code])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseMissing('community_members', [
+            'community_id' => $community->id,
+            'user_id' => $user->id,
+        ]);
+    }
+
     public function test_join_by_invite_requires_code(): void
     {
         $user = User::factory()->create();
@@ -326,6 +540,26 @@ class CommunityHttpTest extends TestCase
             ->postJson(route('communities.join', $community))
             ->assertCreated()
             ->assertJsonStructure(['success', 'member' => ['id', 'status']]);
+    }
+
+    public function test_public_join_is_blocked_when_community_is_full(): void
+    {
+        $user = User::factory()->create();
+        $community = Community::factory()->create([
+            'join_mode' => Community::JOIN_OPEN,
+            'member_count' => 5,
+            'member_limit' => 5,
+        ]);
+        CommunityMember::factory()->count(5)->for($community)->create();
+
+        $this->actingAs($user)
+            ->postJson(route('communities.join', $community))
+            ->assertUnprocessable();
+
+        $this->assertDatabaseMissing('community_members', [
+            'community_id' => $community->id,
+            'user_id' => $user->id,
+        ]);
     }
 
     // -------------------------------------------------------------------------
@@ -359,6 +593,30 @@ class CommunityHttpTest extends TestCase
             ->postJson(route('communities.join-requests.approve', $joinRequest))
             ->assertOk()
             ->assertJsonPath('success', true);
+    }
+
+    public function test_join_request_approval_is_blocked_when_community_is_full(): void
+    {
+        $moderator = User::factory()->create();
+        $applicant = User::factory()->create();
+        $community = Community::factory()->create([
+            'join_mode' => Community::JOIN_REQUEST,
+            'member_count' => 5,
+            'member_limit' => 5,
+        ]);
+        CommunityMember::factory()->moderator()->for($community)->for($moderator)->create();
+        CommunityMember::factory()->count(5)->for($community)->create();
+        $joinRequest = CommunityJoinRequest::factory()->for($community)->for($applicant, 'user')->create(['status' => 'pending']);
+
+        $this->actingAs($moderator)
+            ->postJson(route('communities.join-requests.approve', $joinRequest))
+            ->assertUnprocessable();
+
+        $this->assertSame(CommunityJoinRequest::STATUS_PENDING, $joinRequest->fresh()->status);
+        $this->assertDatabaseMissing('community_members', [
+            'community_id' => $community->id,
+            'user_id' => $applicant->id,
+        ]);
     }
 
     public function test_non_moderator_cannot_approve_join_request(): void
