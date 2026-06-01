@@ -14,7 +14,8 @@ class FriendRequestAccepted extends Notification implements ShouldBroadcast
     use InteractsWithSockets, Queueable;
 
     public function __construct(
-        public User $receiver
+        public User $receiver,
+        public int $requesterId
     ) {}
 
     public function via(object $notifiable): array
@@ -27,14 +28,15 @@ class FriendRequestAccepted extends Notification implements ShouldBroadcast
         return [
             'receiver_id' => $this->receiver->id,
             'receiver_login' => $this->receiver->login,
-            'message' => "{$this->receiver->login} принял ваш запрос в друзья",
+            'receiver_pseudonym' => $this->receiver->feedName(),
+            'message' => "{$this->receiver->feedName()} принял ваш запрос в друзья",
         ];
     }
 
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel('user.'.$this->receiver->id),
+            new PrivateChannel('user.'.$this->requesterId),
         ];
     }
 
@@ -48,7 +50,8 @@ class FriendRequestAccepted extends Notification implements ShouldBroadcast
         return [
             'receiver_id' => $this->receiver->id,
             'receiver_login' => $this->receiver->login,
-            'message' => "{$this->receiver->login} принял ваш запрос в друзья",
+            'receiver_pseudonym' => $this->receiver->feedName(),
+            'message' => "{$this->receiver->feedName()} принял ваш запрос в друзья",
         ];
     }
 }

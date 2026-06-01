@@ -46,5 +46,24 @@ class AppServiceProvider extends ServiceProvider
                 $loginKey.'|'.$request->ip()
             );
         });
+
+        RateLimiter::for('friend-code-create', function (Request $request) {
+            return Limit::perMinute(6)->by($this->rateLimitActor($request));
+        });
+
+        RateLimiter::for('friend-code-lookup', function (Request $request) {
+            return Limit::perMinute(30)->by($this->rateLimitActor($request));
+        });
+
+        RateLimiter::for('friend-code-send', function (Request $request) {
+            return Limit::perMinute(10)->by($this->rateLimitActor($request));
+        });
+    }
+
+    private function rateLimitActor(Request $request): string
+    {
+        $user = $request->user();
+
+        return $user ? 'user:'.$user->id : 'ip:'.$request->ip();
     }
 }

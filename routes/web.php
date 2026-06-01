@@ -64,7 +64,9 @@ Route::get('/2fa', [TwoFactorController::class, 'show'])->name('2fa.show');
 Route::post('/2fa', [TwoFactorController::class, 'verify'])->name('2fa.verify');
 Route::post('/2fa/resend', [TwoFactorController::class, 'resend'])->name('2fa.resend');
 
-Route::get('/friends/join/{code}', [FriendsController::class, 'joinByCode'])->name('friends.join');
+Route::get('/friends/join/{code}', [FriendsController::class, 'joinByCode'])
+    ->middleware(['auth', 'throttle:friend-code-send'])
+    ->name('friends.join');
 
 Route::middleware('auth')->group(function () {
     Route::get('/communities', [CommunitiesController::class, 'index'])->name('communities.index');
@@ -137,9 +139,9 @@ Route::middleware('auth')->group(function () {
 
     // Friends routes
     Route::get('/friends', [FriendsController::class, 'index'])->name('friends.index');
-    Route::post('/friends/code', [FriendsController::class, 'createCode'])->name('friends.code');
-    Route::post('/friends/search', [FriendsController::class, 'searchByCode'])->name('friends.search');
-    Route::post('/friends/request', [FriendsController::class, 'sendRequest'])->name('friends.request');
+    Route::post('/friends/code', [FriendsController::class, 'createCode'])->middleware('throttle:friend-code-create')->name('friends.code');
+    Route::post('/friends/search', [FriendsController::class, 'searchByCode'])->middleware('throttle:friend-code-lookup')->name('friends.search');
+    Route::post('/friends/request', [FriendsController::class, 'sendRequest'])->middleware('throttle:friend-code-send')->name('friends.request');
     Route::post('/friends/request/accept', [FriendsController::class, 'acceptRequest'])->name('friends.request.accept');
     Route::post('/friends/request/decline', [FriendsController::class, 'declineRequest'])->name('friends.request.decline');
     Route::post('/friends/remove', [FriendsController::class, 'removeFriend'])->name('friends.remove');

@@ -7,16 +7,26 @@ import { initThemeOnLoad } from "../utils/theme.js";
 // ── invite card ──────────────────────────────────────────────────────────────
 
 const CODE_TTL = 300; // seconds
+const PREVIEW_DEBOUNCE_MS = 300;
 const RING_R   = 38;
 const RING_C   = 2 * Math.PI * RING_R; // ≈ 238.76
 
 let codeExpiresAt    = null;
 let countdownInterval = null;
+let requestInFlight = false;
 
 const SVG_KEY     = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3"/><path d="M16 7l3 3"/><path d="M14 9l3 3"/></svg>`;
 const SVG_COPY    = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const SVG_QR      = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7M14 21h3M17 17h4"/></svg>`;
 const SVG_REFRESH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>`;
+const SVG_USER    = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+const SVG_ALERT   = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`;
+
+let previewController = null;
+let previewDebounceTimer = null;
+let pendingPreviewCode = null;
+let previewedCode = null;
+let previewedRecipient = null;
 
 function fmtTime(s) {
     const m   = Math.floor(s / 60);
@@ -189,13 +199,212 @@ async function createCode() {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
-            "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]').content,
+            "X-CSRF-TOKEN": csrfToken(),
         },
     });
-    const data = await response.json();
+    const data = await readJsonResponse(response);
 
     if (data.success) {
         renderActive(data.code, new Date(data.expires_at).getTime());
+    }
+}
+
+function csrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.content ?? '';
+}
+
+async function readJsonResponse(response) {
+    if (response.status === 429) {
+        return {
+            success: false,
+            message: 'Слишком много попыток. Подождите минуту и попробуйте снова.',
+        };
+    }
+
+    try {
+        return await response.json();
+    } catch {
+        return {
+            success: false,
+            message: 'Не удалось обработать ответ сервера. Попробуйте ещё раз.',
+        };
+    }
+}
+
+function escapeHtml(value) {
+    const el = document.createElement('div');
+    el.textContent = value ?? '';
+    return el.innerHTML;
+}
+
+function normalizeDisplayName(value, fallback = 'Друг') {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text !== '') {
+        return text;
+    }
+
+    return fallback;
+}
+
+function displayNameFrom(payload, keys, fallback = 'Друг') {
+    for (const key of keys) {
+        const value = payload?.[key];
+        const text = typeof value === 'string' ? value.trim() : '';
+        if (text !== '') {
+            return text;
+        }
+    }
+
+    return fallback;
+}
+
+function normalizeRequestId(value) {
+    const requestId = Number.parseInt(value, 10);
+
+    return Number.isFinite(requestId) ? requestId : 0;
+}
+
+function setSendButtonReady(isReady) {
+    const sendBtn = document.getElementById('sendRequestBtn');
+    if (!sendBtn) { return; }
+
+    const canSend = isReady && !requestInFlight;
+    sendBtn.disabled = !canSend;
+    sendBtn.classList.toggle('fr-send-btn--ready', canSend);
+}
+
+function renderCodePreview(type = 'empty', payload = {}) {
+    const preview = document.getElementById('recipientPreview');
+    if (!preview) { return; }
+
+    preview.className = `fr-code-preview${type === 'empty' ? '' : ` fr-code-preview--${type}`}`;
+
+    if (type === 'empty') {
+        preview.innerHTML = '';
+        return;
+    }
+
+    if (type === 'loading') {
+        preview.innerHTML = `
+            <span class="fr-code-preview-icon">${SVG_REFRESH}</span>
+            <span>Проверяем код...</span>`;
+        return;
+    }
+
+    if (type === 'success') {
+        const name = escapeHtml(payload.user?.feed_name ?? payload.user?.pseudonym ?? payload.user?.login ?? 'пользователю');
+        preview.innerHTML = `
+            <span class="fr-code-preview-icon">${SVG_USER}</span>
+            <span>Запрос уйдёт пользователю <strong>${name}</strong></span>`;
+        return;
+    }
+
+    preview.innerHTML = `
+        <span class="fr-code-preview-icon">${SVG_ALERT}</span>
+        <span>${escapeHtml(payload.message ?? 'Код не подходит.')}</span>`;
+}
+
+function resetCodePreview() {
+    if (previewDebounceTimer) {
+        clearTimeout(previewDebounceTimer);
+        previewDebounceTimer = null;
+    }
+
+    if (previewController) {
+        previewController.abort();
+        previewController = null;
+    }
+
+    pendingPreviewCode = null;
+    previewedCode = null;
+    previewedRecipient = null;
+    setSendButtonReady(false);
+    renderCodePreview();
+}
+
+function isPreviewReadyFor(code) {
+    return previewedCode === code && Boolean(previewedRecipient);
+}
+
+function isPreviewPendingFor(code) {
+    return pendingPreviewCode === code || (previewedCode === code && Boolean(previewController));
+}
+
+function scheduleFriendCodePreview(code) {
+    if (isPreviewReadyFor(code) || isPreviewPendingFor(code)) {
+        return;
+    }
+
+    if (previewDebounceTimer) {
+        clearTimeout(previewDebounceTimer);
+    }
+
+    if (previewController) {
+        previewController.abort();
+        previewController = null;
+    }
+
+    pendingPreviewCode = code;
+    previewedCode = code;
+    previewedRecipient = null;
+    setSendButtonReady(false);
+    renderCodePreview('loading');
+
+    previewDebounceTimer = setTimeout(() => {
+        previewDebounceTimer = null;
+        previewFriendCode(code);
+    }, PREVIEW_DEBOUNCE_MS);
+}
+
+async function previewFriendCode(code) {
+    if (previewController) {
+        previewController.abort();
+    }
+
+    pendingPreviewCode = null;
+    previewedCode = code;
+    previewedRecipient = null;
+    setSendButtonReady(false);
+    renderCodePreview('loading');
+
+    const controller = new AbortController();
+    previewController = controller;
+
+    try {
+        const response = await fetch("/friends/search", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRF-TOKEN": csrfToken(),
+            },
+            body: JSON.stringify({ code }),
+            signal: controller.signal,
+        });
+        const data = await readJsonResponse(response);
+
+        if (controller.signal.aborted) { return; }
+
+        if (data.success) {
+            previewedCode = code;
+            previewedRecipient = data.user;
+            renderCodePreview('success', { user: data.user });
+            setSendButtonReady(true);
+            return;
+        }
+
+        previewedRecipient = null;
+        renderCodePreview('error', { message: data.message });
+        setSendButtonReady(false);
+    } catch (error) {
+        if (error.name === 'AbortError') { return; }
+
+        previewedRecipient = null;
+        renderCodePreview('error', { message: 'Не удалось проверить код. Попробуйте ещё раз.' });
+        setSendButtonReady(false);
+    } finally {
+        if (previewController === controller) {
+            previewController = null;
+        }
     }
 }
 
@@ -210,6 +419,10 @@ if (initCode && initExpiresAt) {
 }
 
 async function sendFriendRequest() {
+    if (requestInFlight) {
+        return;
+    }
+
     const code = document.getElementById("searchCode").value.replace(/\D/g, '');
 
     if (code.length !== 10) {
@@ -217,25 +430,45 @@ async function sendFriendRequest() {
         return;
     }
 
-    const response = await fetch("/friends/request", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]')
-                .content,
-        },
-        body: JSON.stringify({ code }),
-    });
-    const data = await response.json();
+    if (!isPreviewReadyFor(code)) {
+        showMessage("Сначала проверьте код", "error");
+        previewFriendCode(code);
+        return;
+    }
 
-    showMessage(data.message, data.success ? "success" : "error");
+    requestInFlight = true;
+    setSendButtonReady(false);
 
-    if (data.success) {
-        document.getElementById("searchCode").value = "";
-        document.getElementById("digitCount").textContent = "0";
-        document.getElementById("digitCount").className = "";
-        sendBtn.disabled = true;
-        sendBtn.classList.remove('fa-send-btn--ready');
+    try {
+        const response = await fetch("/friends/request", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRF-TOKEN": csrfToken(),
+            },
+            body: JSON.stringify({ code }),
+        });
+        const data = await readJsonResponse(response);
+
+        showMessage(data.message, data.success ? "success" : "error");
+
+        if (data.success) {
+            document.getElementById("searchCode").value = "";
+            document.getElementById("digitCount").textContent = "0";
+            document.getElementById("digitCount").className = "";
+            resetCodePreview();
+            return;
+        }
+
+        previewedRecipient = null;
+        renderCodePreview('error', { message: data.message });
+    } catch {
+        showMessage("Не удалось отправить запрос. Попробуйте ещё раз.", "error");
+        previewedRecipient = null;
+        renderCodePreview('error', { message: 'Не удалось отправить запрос. Попробуйте ещё раз.' });
+    } finally {
+        requestInFlight = false;
+        setSendButtonReady(isPreviewReadyFor(code));
     }
 }
 
@@ -302,7 +535,7 @@ async function removeFriend(friendId) {
 function showMessage(text, type) {
     const messageEl = document.getElementById("addMessage");
     messageEl.textContent = text;
-    messageEl.className = "message " + type;
+    messageEl.className = `fr-message fr-message--${type}`;
     messageEl.style.display = "block";
     setTimeout(() => {
         messageEl.style.display = "none";
@@ -323,23 +556,27 @@ function updateRequestCount(delta) {
     }
 }
 
-function buildRequestItem(requestId, login) {
-    const hue    = login.charCodeAt(0) * 37 % 360;
-    const initial = login[0].toUpperCase();
-    const item    = document.createElement('div');
+function buildRequestItem(requestId, displayNameValue) {
+    const safeRequestId = normalizeRequestId(requestId);
+    const displayName = normalizeDisplayName(displayNameValue);
+    const initial = displayName[0].toUpperCase();
+    const safeDisplayName = escapeHtml(displayName);
+    const safeInitial = escapeHtml(initial);
+    const hue = displayName.charCodeAt(0) * 37 % 360;
+    const item = document.createElement('div');
     item.className = 'fr-item';
-    item.id = `request-${requestId}`;
+    item.id = `request-${safeRequestId}`;
     item.innerHTML = `
-        <div class="fr-avatar" style="--hue:${hue}">${initial}</div>
+        <div class="fr-avatar" style="--hue:${hue}">${safeInitial}</div>
         <div class="fr-info">
-            <div class="fr-name">${login}</div>
+            <div class="fr-name">${safeDisplayName}</div>
             <div class="fr-sub">запрос по коду · только что</div>
         </div>
-        <button class="fr-accept-btn" data-action="accept" data-request-id="${requestId}">
+        <button class="fr-accept-btn" data-action="accept" data-request-id="${safeRequestId}">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L20 6"/></svg>
             Принять
         </button>
-        <button class="fr-decline-btn" data-action="decline" data-request-id="${requestId}">
+        <button class="fr-decline-btn" data-action="decline" data-request-id="${safeRequestId}">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>`;
     return item;
@@ -359,14 +596,19 @@ function bindEvents() {
 
             const count = raw.length;
             digitCount.textContent = count;
-            digitCount.className   = count === 10 ? 'fa-counter-valid' : '';
+            digitCount.className   = count === 10 ? 'fr-counter-valid' : '';
 
-            sendBtn.disabled = count !== 10;
-            sendBtn.classList.toggle('fa-send-btn--ready', count === 10);
+            if (count === 10) {
+                scheduleFriendCodePreview(raw);
+            } else {
+                resetCodePreview();
+            }
         });
 
         searchInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !sendBtn.disabled) { sendFriendRequest(); }
+            if (e.key === 'Enter' && !sendBtn.disabled) {
+                sendFriendRequest();
+            }
         });
 
         sendBtn.addEventListener('click', sendFriendRequest);
@@ -476,8 +718,9 @@ if (window.Echo && window.Echo.private) {
 
     channel.listen(".friend.request", (e) => {
         const requestsList = document.getElementById("requestsList");
+        const displayName = displayNameFrom(e, ['sender_pseudonym', 'sender_display_name', 'sender_login']);
         requestsList.querySelector('.fr-empty')?.remove();
-        requestsList.prepend(buildRequestItem(e.friend_request_id, e.sender_pseudonym));
+        requestsList.prepend(buildRequestItem(e.friend_request_id, displayName));
         updateRequestCount(1);
     });
 

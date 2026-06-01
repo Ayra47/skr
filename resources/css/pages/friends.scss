@@ -300,8 +300,24 @@
     font-size: 13px;
     margin-bottom: 12px;
     min-height: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    line-height: 1.4;
 
     &:empty { display: none; }
+
+    &--success {
+        background: color-mix(in srgb, var(--success) 10%, transparent);
+        border-color: color-mix(in srgb, var(--success) 24%, transparent);
+        color: var(--success);
+    }
+
+    &--error {
+        background: color-mix(in srgb, var(--danger) 10%, transparent);
+        border-color: color-mix(in srgb, var(--danger) 24%, transparent);
+        color: var(--danger);
+    }
 }
 
 // ── Add-by-code row ───────────────────────────────────────────────────────────
@@ -355,6 +371,10 @@
     pointer-events: none;
 }
 
+.fr-counter-valid {
+    color: var(--accent);
+}
+
 .fr-send-btn {
     height: 44px;
     padding: 0 20px;
@@ -379,6 +399,65 @@
     &:disabled {
         opacity: 0.45;
         cursor: not-allowed;
+    }
+
+    &--ready {
+        box-shadow: 0 14px 36px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px var(--overlay-12);
+    }
+}
+
+.fr-code-preview {
+    min-height: 38px;
+    margin-top: 10px;
+    padding: 0 2px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+
+    &:empty {
+        display: none;
+    }
+
+    strong {
+        color: var(--text-light);
+        font-weight: 650;
+        font-family: var(--font-mono);
+    }
+
+    &--loading {
+        color: var(--text-dim);
+
+        svg {
+            animation: fr-spin 0.9s linear infinite;
+        }
+    }
+
+    &--success {
+        color: var(--success);
+    }
+
+    &--error {
+        color: var(--danger);
+    }
+}
+
+.fr-code-preview-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: 1px solid currentColor;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    opacity: 0.9;
+}
+
+@keyframes fr-spin {
+    to {
+        transform: rotate(360deg);
     }
 }
 
@@ -651,43 +730,78 @@
 
 // ── QR modal (rendered by JS) ─────────────────────────────────────────────────
 
+.fc-qr-backdrop,
 .fc-qr-overlay {
     position: fixed;
     inset: 0;
     z-index: 300;
     background: var(--bg-overlay-dark);
-    display: flex;
+    display: grid;
     align-items: center;
+    justify-items: center;
     justify-content: center;
+    padding: 24px;
     backdrop-filter: blur(6px);
+    opacity: 0;
+    transition: opacity 0.16s ease;
+
+    &--open {
+        opacity: 1;
+    }
 }
 
+.fc-qr-modal,
 .fc-qr-box {
+    width: min(320px, calc(100vw - 32px));
     background: var(--panel-solid);
     border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 28px;
+    border-radius: 18px;
+    padding: 16px;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 16px;
+    gap: 12px;
     box-shadow: 0 32px 80px rgba(0, 0, 0, 0.5);
 }
 
+.fc-qr-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--text-light);
+    font: 650 14px var(--font);
+}
+
+.fc-qr-img,
 .fc-qr-canvas {
     border-radius: 12px;
     display: block;
+    width: 240px;
+    max-width: 100%;
+    height: auto;
+    align-self: center;
+    background: var(--panel-medium);
+}
+
+.fc-qr-hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.45;
+    text-align: center;
 }
 
 .fc-qr-close {
-    height: 36px;
-    padding: 0 18px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--overlay-3);
     color: var(--text-dim);
-    font: 500 13px var(--font);
     cursor: pointer;
+    display: grid;
+    place-items: center;
     transition: background 0.15s, color 0.15s;
 
     &:hover { background: var(--overlay-5); color: var(--text); }
