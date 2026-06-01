@@ -53,6 +53,24 @@ function meta(type) {
     return TYPE_META[type] ?? TYPE_META.system;
 }
 
+function escapeHtml(value) {
+    const el = document.createElement('div');
+    el.textContent = value ?? '';
+    return el.innerHTML;
+}
+
+function displayNameFrom(payload, keys, fallback = 'Друг') {
+    for (const key of keys) {
+        const value = payload?.[key];
+        const text = typeof value === 'string' ? value.trim() : '';
+        if (text !== '') {
+            return text;
+        }
+    }
+
+    return fallback;
+}
+
 // ─── Time formatting ──────────────────────────────────────────────────────────
 function relativeTime(iso) {
     const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -78,6 +96,8 @@ function updateBadge() {
 // ─── Popover rendering ────────────────────────────────────────────────────────
 function renderRow(item) {
     const m = meta(item.type);
+    const safeTitle = escapeHtml(item.title);
+    const safeBody = escapeHtml(item.body);
     return `
         <div style="
             position:relative; display:flex; gap:12px; padding:12px 14px;
@@ -97,11 +117,11 @@ function renderRow(item) {
             <div style="flex:1;min-width:0;">
                 <div style="display:flex;gap:8px;align-items:baseline;">
                     <span style="font-size:12.5px;font-weight:500;color:var(--text-light);
-                        overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${item.title}</span>
+                        overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${safeTitle}</span>
                     <span style="font-size:10.5px;color:var(--text-tertiary);flex-shrink:0;">${relativeTime(item.created_at)}</span>
                 </div>
                 <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:2px;
-                    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.body}</div>
+                    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${safeBody}</div>
             </div>
         </div>
     `;
@@ -260,10 +280,11 @@ function subscribeWs() {
             if (popoverEl) { closePopover(); openPopover(); }
         })
         .listen('.friend.request', (e) => {
+            const senderName = displayNameFrom(e, ['sender_pseudonym', 'sender_display_name', 'sender_login']);
             const item = {
                 id: e.id ?? crypto.randomUUID(),
                 type: 'friend',
-                title: `${e.sender_login} отправил запрос в друзья`,
+                title: `${senderName} отправил запрос в друзья`,
                 body: '',
                 unread: true,
                 created_at: new Date().toISOString(),
@@ -273,10 +294,11 @@ function subscribeWs() {
             if (popoverEl) { closePopover(); openPopover(); }
         })
         .listen('.friend.accepted', (e) => {
+            const receiverName = displayNameFrom(e, ['receiver_pseudonym', 'receiver_display_name', 'receiver_login']);
             const item = {
                 id: e.id ?? crypto.randomUUID(),
                 type: 'friend',
-                title: `${e.sender_login ?? 'Друг'} принял ваш запрос`,
+                title: `${receiverName} принял ваш запрос`,
                 body: '',
                 unread: true,
                 created_at: new Date().toISOString(),

@@ -67,8 +67,12 @@
     {{-- Main: profile content --}}
     @php
         $profileName = $profileUser->feedName();
-        $friendLabel = trans_choice('{0} общих друзей|{1} общий друг|[2,4] общих друга|[5,*] общих друзей', $sharedFriendsCount ?? 0);
-        $postLabel = trans_choice('{0} постов в ленте|{1} пост в ленте|[2,4] поста в ленте|[5,*] постов в ленте', $visiblePostsCount ?? 0);
+        $friendLabel = $showSharedFriendsCount
+            ? trans_choice('{0} общих друзей|{1} общий друг|[2,4] общих друга|[5,*] общих друзей', $sharedFriendsCount ?? 0)
+            : 'общие друзья';
+        $postLabel = $showPostsCount
+            ? trans_choice('{0} постов в ленте|{1} пост в ленте|[2,4] поста в ленте|[5,*] постов в ленте', $visiblePostsCount ?? 0)
+            : 'посты в ленте';
         $answerLabel = static function (int $count): string {
             $mod10 = $count % 10;
             $mod100 = $count % 100;

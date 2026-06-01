@@ -557,6 +557,12 @@
                                 @elseif($entry->event === 'login_fail')
                                     <span class="history-dot fail"></span>
                                     <span class="history-event">неуспешный вход</span>
+                                @elseif($entry->event === 'backup_login_success')
+                                    <span class="history-dot ok"></span>
+                                    <span class="history-event">успешный вход по резервному коду</span>
+                                @elseif($entry->event === 'backup_login_fail')
+                                    <span class="history-dot fail"></span>
+                                    <span class="history-event">неуспешный вход по резервному коду</span>
                                 @else
                                     <span class="history-dot key"></span>
                                     <span class="history-event">смена ключа</span>
