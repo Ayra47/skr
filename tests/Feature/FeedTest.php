@@ -89,6 +89,91 @@ class FeedTest extends TestCase
             ->assertSeeLivewire(Feed::class);
     }
 
+    public function test_feed_aside_shows_quick_start_actions_without_replacing_friends_or_security(): void
+    {
+        $viewer = $this->makeUser('viewer', 'viewer-pseudo');
+        $friend = $this->makeUser('friend-login', 'friend-pseudo');
+
+        $this->befriend($viewer, $friend);
+        $this->withoutVite();
+
+        $this->actingAs($viewer)->get('/')
+            ->assertOk()
+            ->assertSeeText('friend-login')
+            ->assertSeeText('Быстрый старт')
+            ->assertSee('href="#fd-composer"', false)
+            ->assertSeeText('Написать пост')
+            ->assertSee('href="'.route('friends.index').'"', false)
+            ->assertSeeText('Добавить друзей')
+            ->assertSee('href="'.route('communities.index').'"', false)
+            ->assertSeeText('Создать или найти сообщество')
+            ->assertSee('href="'.route('settings.index').'#section-security"', false)
+            ->assertSeeText('Безопасность и восстановление')
+            ->assertSeeText('e2e · реакции анонимны · 256-bit')
+            ->assertDontSeeText('тренды')
+            ->assertDontSee('fd-soon-block', false)
+            ->assertDontSeeText('скоро...');
+    }
+
+    public function test_empty_friends_feed_guides_new_user_to_post_or_add_friends(): void
+    {
+        $viewer = $this->makeUser('viewer', 'viewer-pseudo');
+
+        $this->withoutVite();
+
+        $this->actingAs($viewer)->get('/')
+            ->assertOk()
+            ->assertSeeText('Начните ленту')
+            ->assertSeeText('Напишите первый пост или добавьте друзей, чтобы здесь появились их публикации.')
+            ->assertSee('href="#fd-composer"', false)
+            ->assertSeeText('Написать пост')
+            ->assertSee('href="'.route('friends.index').'"', false)
+            ->assertSeeText('Добавить друзей')
+            ->assertDontSeeText('Первый пост появится здесь.');
+    }
+
+    public function test_empty_all_feed_guides_user_to_create_public_post(): void
+    {
+        $viewer = $this->makeUser('viewer', 'viewer-pseudo');
+
+        $this->withoutVite();
+
+        $this->actingAs($viewer)->get('/?tab=all')
+            ->assertOk()
+            ->assertSeeText('Публичная лента пока пустая')
+            ->assertSeeText('Здесь появятся посты для всех. Можно опубликовать первый.')
+            ->assertSee('href="#fd-composer"', false)
+            ->assertSeeText('Создать пост');
+    }
+
+    public function test_empty_groups_feed_guides_user_to_communities(): void
+    {
+        $viewer = $this->makeUser('viewer', 'viewer-pseudo');
+
+        $this->withoutVite();
+
+        $this->actingAs($viewer)->get('/?tab=groups')
+            ->assertOk()
+            ->assertSeeText('В сообществах пока тихо')
+            ->assertSeeText('Посты сообществ появятся здесь, когда вы вступите в пространство или создадите свое.')
+            ->assertSee('href="'.route('communities.index').'"', false)
+            ->assertSeeText('К сообществам');
+    }
+
+    public function test_empty_mine_feed_guides_user_to_publish_first_post(): void
+    {
+        $viewer = $this->makeUser('viewer', 'viewer-pseudo');
+
+        $this->withoutVite();
+
+        $this->actingAs($viewer)->get('/?tab=mine')
+            ->assertOk()
+            ->assertSeeText('У вас еще нет постов')
+            ->assertSeeText('Первый пост появится в этом разделе сразу после публикации.')
+            ->assertSee('href="#fd-composer"', false)
+            ->assertSeeText('Опубликовать первый пост');
+    }
+
     public function test_hidden_attachment_preview_has_explicit_hidden_style(): void
     {
         $stylesheet = file_get_contents(resource_path('css/pages/feed.scss'));
@@ -852,8 +937,8 @@ class FeedTest extends TestCase
 
         [$width, $height] = getimagesize(Storage::disk('local')->path($attachments[1]->thumbnail_path));
 
-        $this->assertSame(400, $width);
-        $this->assertSame(400, $height);
+        $this->assertSame(100, $width);
+        $this->assertSame(100, $height);
     }
 
     public function test_livewire_user_can_create_post_with_multiple_attachments(): void
