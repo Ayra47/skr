@@ -344,7 +344,6 @@
                             <div class="settings-row">
                                 <span>хранение:</span>
                                 <select id="storageSelect">
-                                    <option value="server">сервер (3 мес.)</option>
                                     <option value="browser">браузер</option>
                                     <option value="device">устройство</option>
                                 </select>

@@ -53,4 +53,39 @@ class ChatSidePanelAssetsTest extends TestCase
         $this->assertStringContainsString('toggleMemberActionPopup', $events);
         $this->assertStringContainsString('group-member-row--actions-open', file_get_contents(resource_path('css/pages/chat.scss')));
     }
+
+    public function test_local_chat_content_assets_keep_transient_payloads_on_device(): void
+    {
+        $messages = file_get_contents(resource_path('js/pages/chat/messages.ts'));
+        $websocket = file_get_contents(resource_path('js/pages/chat/websocket.ts'));
+        $globalNotifications = file_get_contents(resource_path('js/global-notifications.js'));
+
+        $this->assertStringNotContainsString('getStoragePreference()', $messages);
+        $this->assertStringContainsString('await IDB.putMessage({ ...e, conversation_id: e.conversation_id });', $websocket);
+        $this->assertStringContainsString('persistLocalContentPatch(msgId, state.currentConvId!, localPayload, result.edited_at)', $messages);
+        $this->assertStringContainsString('persistLocalContentPatch(e.id, e.conversation_id, e.encrypted_payload, e.edited_at)', $websocket);
+        $this->assertStringContainsString('encryptedPayloadForMessage(pin.message_id, pin.encrypted_payload)', $messages);
+        $this->assertStringContainsString("await idbPut('messages', {", $globalNotifications);
+        $this->assertStringContainsString("listen('.chat.message.edited'", $globalNotifications);
+        $this->assertStringContainsString('idbPatchMessageContent(e.id, e.conversation_id, e.encrypted_payload, e.edited_at)', $globalNotifications);
+    }
+
+    public function test_chat_ui_send_paths_post_and_keep_client_message_ids(): void
+    {
+        $messages = file_get_contents(resource_path('js/pages/chat/messages.ts'));
+
+        $this->assertStringContainsString('function newClientMessageId(): string', $messages);
+        $this->assertStringContainsString('clientMessageId: string;', $messages);
+        $this->assertStringContainsString('const clientMessageId = newClientMessageId();', $messages);
+        $this->assertStringContainsString(
+            'body: { client_message_id: clientMessageId, encrypted_payloads: encryptedPayloads },',
+            $messages,
+        );
+        $this->assertStringContainsString(
+            'body: { client_message_id: clientMessageId, encrypted_payload: payload },',
+            $messages,
+        );
+        $this->assertSame(5, substr_count($messages, 'client_message_id: data.client_message_id ?? clientMessageId'));
+        $this->assertStringContainsString('client_message_id: newClientMessageId(),', $messages);
+    }
 }

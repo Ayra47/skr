@@ -387,6 +387,7 @@ async function initChatSecurityPanel() {
 
     const storageSelect = document.getElementById('storageSelect');
     const deviceExportRow = document.getElementById('deviceExportRow');
+    const normalizeStoragePreference = value => value === 'browser' ? 'browser' : 'device';
 
     function toggleDeviceExport(value) {
         deviceExportRow.style.display = value === 'device' ? 'flex' : 'none';
@@ -397,11 +398,12 @@ async function initChatSecurityPanel() {
     }).then(r => r.json()).catch(() => ({ success: false }));
 
     if (settings.success) {
-        storageSelect.value = settings.storage_preference;
-        toggleDeviceExport(settings.storage_preference);
+        storageSelect.value = normalizeStoragePreference(settings.storage_preference);
+        toggleDeviceExport(storageSelect.value);
     }
 
     storageSelect.addEventListener('change', async () => {
+        storageSelect.value = normalizeStoragePreference(storageSelect.value);
         toggleDeviceExport(storageSelect.value);
         const result = await post('/chat/settings', { storage_preference: storageSelect.value });
         if (result.success) {

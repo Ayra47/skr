@@ -1,6 +1,7 @@
 import { AUTH_USER_ID } from "./constants";
 import { state } from "./state";
 import { post } from "./api";
+import { IDB } from "./idb";
 import {
     updateOnlineIndicator,
     updateAllOnlineIndicators,
@@ -10,6 +11,7 @@ import {
     appendMessage,
     applyMessageEdit,
     applyPinUpdate,
+    persistLocalContentPatch,
     removeMessageFromDom,
     markVisibleMessagesRead,
     updateConvPreview,
@@ -39,7 +41,9 @@ export function initWebSocket(): void {
                         id: e.id,
                         type: e.type,
                         sender_id: e.sender_id,
+                        client_message_id: e.client_message_id,
                         encrypted_payload: e.encrypted_payload,
+                        content_available: e.content_available,
                         system_payload: e.system_payload,
                         created_at: e.created_at,
                         delivered_at: null,
@@ -49,6 +53,13 @@ export function initWebSocket(): void {
                 );
                 const area = document.getElementById("messagesArea")!;
                 area.scrollTop = area.scrollHeight;
+                try {
+                    if (e.type !== "system" && e.encrypted_payload) {
+                        await IDB.putMessage({ ...e, conversation_id: e.conversation_id });
+                    }
+                } catch {
+                    // Keep delivery/read updates moving even if local storage is unavailable.
+                }
                 markVisibleMessagesRead();
             }
             if (e.conversation_id !== state.currentConvId && state.myPrivateKey && e.type !== "system") {
@@ -131,17 +142,27 @@ export function initWebSocket(): void {
         .listen(".chat.message.edited", async (e: {
             id: number;
             conversation_id: number;
-            encrypted_payload: string;
+            encrypted_payload: string | null;
             edited_at: string;
         }) => {
+            if (e.encrypted_payload) {
+                try {
+                    await persistLocalContentPatch(e.id, e.conversation_id, e.encrypted_payload, e.edited_at);
+                } catch {
+                    // Local cache failures should not block live UI updates.
+                }
+            }
+
             if (e.conversation_id === state.currentConvId) {
-                await applyMessageEdit(e.id, e.encrypted_payload, e.edited_at);
+                if (e.encrypted_payload) {
+                    await applyMessageEdit(e.id, e.encrypted_payload, e.edited_at);
+                }
             }
         })
         .listen(".chat.message.pinned", async (e: {
             id: number;
             conversation_id: number;
-            encrypted_payload: string;
+            encrypted_payload: string | null;
             pinned: boolean;
         }) => {
             await applyPinUpdate(e.id, e.conversation_id, e.encrypted_payload, e.pinned);

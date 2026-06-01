@@ -688,18 +688,26 @@ class ChatController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $messages->map(fn ($m) => [
-                'id' => $m->id,
-                'type' => $m->type,
-                'sender_id' => $m->sender_id,
-                'encrypted_payload' => $m->type === Message::TYPE_SYSTEM ? '' : $this->payloadForUser($m, $user->id),
-                'system_payload' => $m->system_payload,
-                'delivered_at' => $conversation->isGroup() ? null : $m->delivered_at?->toIso8601String(),
-                'read_at' => $conversation->isGroup() ? null : $m->read_at?->toIso8601String(),
-                'created_at' => $m->created_at->toIso8601String(),
-                'edited_at' => $m->edited_at?->toIso8601String(),
-                'reply_to_id' => $m->reply_to_id,
-            ]),
+            'data' => $messages->map(function (Message $message) use ($conversation, $user) {
+                $encryptedPayload = $message->type === Message::TYPE_SYSTEM
+                    ? ''
+                    : $this->payloadForUser($message, $user->id);
+
+                return [
+                    'id' => $message->id,
+                    'type' => $message->type,
+                    'sender_id' => $message->sender_id,
+                    'client_message_id' => $message->client_message_id,
+                    'encrypted_payload' => $encryptedPayload,
+                    'content_available' => $message->type === Message::TYPE_SYSTEM || $encryptedPayload !== null,
+                    'system_payload' => $message->system_payload,
+                    'delivered_at' => $conversation->isGroup() ? null : $message->delivered_at?->toIso8601String(),
+                    'read_at' => $conversation->isGroup() ? null : $message->read_at?->toIso8601String(),
+                    'created_at' => $message->created_at->toIso8601String(),
+                    'edited_at' => $message->edited_at?->toIso8601String(),
+                    'reply_to_id' => $message->reply_to_id,
+                ];
+            }),
             'has_more' => $hasMore,
             'has_more_after' => $hasMoreAfter,
         ]);
@@ -726,6 +734,7 @@ class ChatController extends Controller
         }
 
         $request->validate([
+            'client_message_id' => 'nullable|string|max:100',
             'encrypted_payload' => $conversation->isGroup() ? 'nullable|string|max:65536' : 'required|string|max:65536',
             'encrypted_payloads' => $conversation->isGroup() ? 'required|array|max:100' : 'nullable|array',
             'encrypted_payloads.*' => 'string|max:65536',
@@ -755,33 +764,36 @@ class ChatController extends Controller
             'conversation_id' => $conversationId,
             'sender_id' => $user->id,
             'reply_to_id' => $replyToId,
-            'encrypted_payload' => $encryptedPayload,
+            'client_message_id' => $request->input('client_message_id'),
+            // V1 local-only storage: validate the payload, broadcast it live, but never persist it.
+            'encrypted_payload' => null,
             'expires_at' => now()->addMonths(3),
         ]);
 
         if ($conversation->isGroup()) {
             foreach ($conversation->recipientsFor($user->id) as $recipient) {
-                $payload = $this->payloadForUser($message, $recipient->id);
+                $payload = $this->payloadForUserValue($encryptedPayload, $recipient->id);
                 broadcast(new ChatMessageEvent($message, $recipient->id, $user->pseudonym, $payload));
                 SendPushNotificationJob::dispatch(
                     $recipient->id,
                     $user->pseudonym,
                     $user->id,
                     $conversationId,
-                    $payload,
+                    '',
                     Conversation::TYPE_GROUP,
                     $conversation->title,
                 );
             }
         } else {
-            broadcast(new ChatMessageEvent($message, $recipientId, $user->pseudonym));
-            SendPushNotificationJob::dispatch($recipientId, $user->pseudonym, $user->id, $conversationId, $request->encrypted_payload);
+            broadcast(new ChatMessageEvent($message, $recipientId, $user->pseudonym, $encryptedPayload));
+            SendPushNotificationJob::dispatch($recipientId, $user->pseudonym, $user->id, $conversationId);
             $this->maybeQueueEmailNotification($recipientId, $user->pseudonym);
         }
 
         return response()->json([
             'success' => true,
             'id' => $message->id,
+            'client_message_id' => $message->client_message_id,
             'created_at' => $message->created_at->toIso8601String(),
         ], 201);
     }
@@ -820,18 +832,19 @@ class ChatController extends Controller
 
         MessageEdit::create([
             'message_id' => $message->id,
-            'encrypted_payload' => $message->encrypted_payload,
+            'encrypted_payload' => null,
         ]);
 
         $editedAt = now();
         $message->update([
-            'encrypted_payload' => $encryptedPayload,
+            // Edited user content is also local-only from V1 onward.
+            'encrypted_payload' => null,
             'edited_at' => $editedAt,
         ]);
 
         if ($conversation->isGroup()) {
             foreach ($conversation->recipientsFor($user->id) as $recipient) {
-                $payload = $this->payloadForUser($message, $recipient->id);
+                $payload = $this->payloadForUserValue($encryptedPayload, $recipient->id);
                 broadcast(new MessageEditedEvent($message, $recipient->id, $payload));
             }
         } else {
@@ -839,7 +852,7 @@ class ChatController extends Controller
                 ? $conversation->user_b_id
                 : $conversation->user_a_id;
 
-            broadcast(new MessageEditedEvent($message, $recipientId));
+            broadcast(new MessageEditedEvent($message, $recipientId, $encryptedPayload));
         }
 
         return response()->json([
@@ -895,10 +908,17 @@ class ChatController extends Controller
             ->where('conversation_id', $conversationId)
             ->firstOrFail();
 
-        $edits = $message->edits()->get()->map(fn ($e) => [
-            'encrypted_payload' => $conversation->isGroup() ? $this->payloadForUserValue($e->encrypted_payload, $user->id) : $e->encrypted_payload,
-            'created_at' => $e->created_at->toIso8601String(),
-        ]);
+        $edits = $message->edits()->get()->map(function (MessageEdit $edit) use ($conversation, $user) {
+            $encryptedPayload = $conversation->isGroup()
+                ? $this->payloadForUserValue($edit->encrypted_payload, $user->id)
+                : $edit->encrypted_payload;
+
+            return [
+                'encrypted_payload' => $encryptedPayload,
+                'content_available' => $encryptedPayload !== null,
+                'created_at' => $edit->created_at->toIso8601String(),
+            ];
+        });
 
         return response()->json(['success' => true, 'data' => $edits]);
     }
@@ -951,7 +971,7 @@ class ChatController extends Controller
 
         return response()->json([
             'success' => true,
-            'storage_preference' => $key?->storage_preference ?? 'server',
+            'storage_preference' => $this->localStoragePreference($key?->storage_preference),
         ]);
     }
 
@@ -961,12 +981,17 @@ class ChatController extends Controller
             'storage_preference' => 'required|in:server,browser,device',
         ]);
 
+        $storagePreference = $this->localStoragePreference($request->storage_preference);
+
         UserKey::updateOrCreate(
             ['user_id' => Auth::id()],
-            ['storage_preference' => $request->storage_preference],
+            ['storage_preference' => $storagePreference],
         );
 
-        return response()->json(['success' => true]);
+        return response()->json([
+            'success' => true,
+            'storage_preference' => $storagePreference,
+        ]);
     }
 
     public function storeKeyBackup(Request $request): JsonResponse
@@ -1051,10 +1076,17 @@ class ChatController extends Controller
             ->orderBy('created_at', 'asc')
             ->get()
             ->filter(fn ($p) => $p->message && ! $p->message->deleted_at)
-            ->map(fn ($p) => [
-                'message_id' => $p->message_id,
-                'encrypted_payload' => $conversation->isGroup() ? $this->payloadForUser($p->message, $user->id) : $p->message->encrypted_payload,
-            ])
+            ->map(function (PinnedMessage $pin) use ($conversation, $user) {
+                $encryptedPayload = $conversation->isGroup()
+                    ? $this->payloadForUser($pin->message, $user->id)
+                    : $pin->message->encrypted_payload;
+
+                return [
+                    'message_id' => $pin->message_id,
+                    'encrypted_payload' => $encryptedPayload,
+                    'content_available' => $encryptedPayload !== null,
+                ];
+            })
             ->values();
 
         return response()->json(['success' => true, 'data' => $pins]);
@@ -1226,13 +1258,22 @@ class ChatController extends Controller
         ];
     }
 
-    private function payloadForUser(Message $message, int $userId): string
+    private function localStoragePreference(?string $preference): string
+    {
+        return in_array($preference, ['browser', 'device'], strict: true) ? $preference : 'device';
+    }
+
+    private function payloadForUser(Message $message, int $userId): ?string
     {
         return $this->payloadForUserValue($message->encrypted_payload, $userId);
     }
 
-    private function payloadForUserValue(string $encryptedPayload, int $userId): string
+    private function payloadForUserValue(?string $encryptedPayload, int $userId): ?string
     {
+        if ($encryptedPayload === null) {
+            return null;
+        }
+
         $payload = json_decode($encryptedPayload, true);
 
         if (! is_array($payload) || ($payload['type'] ?? null) !== 'group') {
@@ -1241,7 +1282,7 @@ class ChatController extends Controller
 
         $userPayload = $payload['payloads'][(string) $userId] ?? null;
 
-        return is_string($userPayload) ? $userPayload : '';
+        return is_string($userPayload) ? $userPayload : null;
     }
 
     /**

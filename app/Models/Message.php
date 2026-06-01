@@ -10,8 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'type', 'conversation_id', 'sender_id', 'reply_to_id',
-    'encrypted_payload', 'system_payload', 'delivered_at', 'read_at',
-    'expires_at', 'edited_at', 'deleted_at', 'deleted_for',
+    'client_message_id', 'encrypted_payload', 'system_payload',
+    'delivered_at', 'read_at', 'expires_at', 'edited_at',
+    'deleted_at', 'deleted_for',
 ])]
 class Message extends Model
 {
