@@ -18,7 +18,7 @@ class ChatSidePanelAssetsTest extends TestCase
         $this->assertStringContainsString('id="chatSidePanel"', $template);
         $this->assertStringContainsString('has-panel', $shell);
         $this->assertStringContainsString('&.has-panel', $shellStyles);
-        $this->assertStringContainsString('grid-template-columns: 1fr 3fr auto', $shellStyles);
+        $this->assertStringContainsString('grid-template-columns: var(--app-sidebar-width) minmax(0, 1fr) auto;', $shellStyles);
         $this->assertStringContainsString('min-height: 100dvh;', $shellStyles);
         $this->assertStringContainsString('align-self: stretch;', file_get_contents(resource_path('css/pages/chat.scss')));
         $this->assertStringContainsString('min-height: 0;', file_get_contents(resource_path('css/pages/chat.scss')));
