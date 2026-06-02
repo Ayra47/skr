@@ -88,4 +88,22 @@ class ChatSidePanelAssetsTest extends TestCase
         $this->assertSame(5, substr_count($messages, 'client_message_id: data.client_message_id ?? clientMessageId'));
         $this->assertStringContainsString('client_message_id: newClientMessageId(),', $messages);
     }
+
+    public function test_chat_rows_are_navigation_capable_for_mobile_without_breaking_desktop_split_pane(): void
+    {
+        $template = file_get_contents(resource_path('views/pages/chat/index.blade.php'));
+        $events = file_get_contents(resource_path('js/pages/chat/events.ts'));
+        $entrypoint = file_get_contents(resource_path('js/pages/chat.js'));
+
+        $this->assertStringContainsString('<a class="conversation-item row-btn conversation-row"', $template);
+        $this->assertStringContainsString('href="{{ route(\'chats.index\', [\'conversation\' => $conv->id]) }}"', $template);
+        $this->assertStringContainsString('href="{{ route(\'chats.index\', [\'with\' => $friend->id, \'login\' => $friend->pseudonym]) }}"', $template);
+
+        $this->assertStringContainsString('function isMobileChatViewport(): boolean', $events);
+        $this->assertStringContainsString('if (isMobileChatViewport() && item instanceof HTMLAnchorElement) {', $events);
+        $this->assertStringContainsString('e.preventDefault();', $events);
+
+        $this->assertStringContainsString('await startChatWithFriend(withUserId, partnerLogin);', $entrypoint);
+        $this->assertStringNotContainsString('el.click();', $entrypoint);
+    }
 }

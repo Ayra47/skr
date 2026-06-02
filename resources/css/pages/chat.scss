@@ -181,6 +181,11 @@
     align-items: center;
     gap: 10px;
     margin-bottom: 2px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    color: inherit;
+    text-decoration: none;
 }
 .conversation-item:hover {
     background: var(--overlay-3);
@@ -3589,5 +3594,89 @@ svg[hidden] {
 @media (max-width: 720px) {
     .chat-security-panel {
         display: none;
+    }
+
+    body:has(.chat-pane--mobile-list-state) {
+        overflow: auto;
+        overflow-x: hidden;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .app-shell.has-panel {
+        min-height: 0;
+        overflow: visible;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .app-main {
+        display: none;
+    }
+
+    body:has(.chat-pane--mobile-list-state) #noChatSelected {
+        display: none;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .app-sidebar {
+        max-width: 100%;
+        border-bottom: 0;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .app-sidebar-body,
+    body:has(.chat-pane--mobile-list-state) .sidebar-wrapper {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .sidebar-wrapper {
+        padding: 0 10px;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .sidebar-search {
+        display: block;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .sidebar-filters {
+        display: flex;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .conversation-list {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        padding: 8px 10px calc(16px + var(--mobile-bottom-nav-height) + env(safe-area-inset-bottom));
+        overflow-y: visible;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .conversation-item {
+        justify-content: flex-start;
+        width: 100%;
+        min-width: 0;
+        gap: 10px;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .conv-info,
+    body:has(.chat-pane--mobile-list-state) .conv-time {
+        display: block;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .conv-time {
+        max-width: 58px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    body:has(.chat-pane--mobile-list-state) .sidebar-empty {
+        padding: 32px 14px;
+    }
+
+    body:has(.chat-pane--mobile-detail-state) .app-sidebar {
+        display: none;
+    }
+
+    body:has(.chat-pane--mobile-detail-state) .app-main,
+    body:has(.chat-pane--mobile-detail-state) .app-scroll,
+    body:has(.chat-pane--mobile-detail-state) .chat-pane {
+        min-height: 0;
+        height: 100%;
     }
 }

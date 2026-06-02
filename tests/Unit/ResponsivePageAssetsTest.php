@@ -187,6 +187,21 @@ CSS, $stylesheet);
         $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.input-area\s*\{[\s\S]*padding:\s*10px\s+10px\s+calc\(12px\s*\+\s*var\(--mobile-bottom-nav-height\)\s*\+\s*env\(safe-area-inset-bottom\)\);/m', $stylesheet);
     }
 
+    public function test_chat_mobile_index_hides_empty_detail_pane_and_keeps_list_full_width(): void
+    {
+        $template = file_get_contents(resource_path('views/pages/chat/index.blade.php'));
+        $stylesheet = file_get_contents(resource_path('css/pages/chat.scss'));
+
+        $this->assertStringContainsString('chat-pane--mobile-list-state', $template);
+        $this->assertStringContainsString('chat-pane--mobile-detail-state', $template);
+
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*body:has\(\.chat-pane--mobile-list-state\)\s+\.app-main\s*\{[\s\S]*display:\s*none;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*body:has\(\.chat-pane--mobile-list-state\)\s+#noChatSelected\s*\{[\s\S]*display:\s*none;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*body:has\(\.chat-pane--mobile-list-state\)\s+\.conversation-list\s*\{[\s\S]*width:\s*100%;[\s\S]*max-width:\s*100%;[\s\S]*padding:\s*8px\s+10px\s+calc\(16px\s*\+\s*var\(--mobile-bottom-nav-height\)\s*\+\s*env\(safe-area-inset-bottom\)\);/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*body:has\(\.chat-pane--mobile-list-state\)\s+\.conversation-item\s*\{[\s\S]*justify-content:\s*flex-start;[\s\S]*width:\s*100%;[\s\S]*min-width:\s*0;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*body:has\(\.chat-pane--mobile-list-state\)\s+\.conv-info,\s*[\s\S]*body:has\(\.chat-pane--mobile-list-state\)\s+\.conv-time\s*\{[\s\S]*display:\s*block;/m', $stylesheet);
+    }
+
     public function test_auth_pages_clip_decorative_glows_at_the_root_viewport(): void
     {
         foreach (['login.scss', 'register.scss'] as $fileName) {

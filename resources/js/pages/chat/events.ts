@@ -37,6 +37,10 @@ type PhraseModalElement = HTMLElement & {
     _onCancel?: () => void | Promise<void>;
 };
 
+function isMobileChatViewport(): boolean {
+    return window.matchMedia("(max-width: 720px)").matches;
+}
+
 export function bindEvents(): void {
     async function copyText(text: string): Promise<void> {
         try {
@@ -212,10 +216,36 @@ export function bindEvents(): void {
         if (!item) {
             return;
         }
+
         const convId = item.dataset.convId;
         const conversationType = (item.dataset.convType ?? "direct") as "direct" | "group";
         const partnerId = parseInt(item.dataset.partnerId ?? "0");
-        const partnerLogin = item.dataset.partnerLogin!;
+        const partnerLogin = item.dataset.partnerLogin ?? "пользователь";
+
+        if (isMobileChatViewport() && item instanceof HTMLAnchorElement) {
+            return;
+        }
+
+        if (isMobileChatViewport()) {
+            if (convId) {
+                window.location.href = `/chats?conversation=${encodeURIComponent(convId)}`;
+
+                return;
+            }
+
+            if (partnerId) {
+                const params = new URLSearchParams({
+                    with: String(partnerId),
+                    login: partnerLogin,
+                });
+                window.location.href = `/chats?${params.toString()}`;
+
+                return;
+            }
+        }
+
+        e.preventDefault();
+
         if (convId) {
             openConversation(parseInt(convId), partnerId, partnerLogin, conversationType);
         } else {
