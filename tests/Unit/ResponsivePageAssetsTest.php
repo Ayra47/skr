@@ -93,6 +93,100 @@ class ResponsivePageAssetsTest extends TestCase
         $this->assertMatchesRegularExpression('/\.feed-file-button input:focus-visible \+ span\s*\{[\s\S]*border-color:\s*color-mix\(in srgb,\s*var\(--accent\)\s*42%,\s*transparent\);/m', $stylesheet);
     }
 
+    public function test_app_shell_exposes_mobile_only_bottom_navigation(): void
+    {
+        $template = file_get_contents(resource_path('views/components/app-shell.blade.php'));
+        $stylesheet = file_get_contents(resource_path('css/components/app-shell.scss'));
+
+        $this->assertStringContainsString('mobile-bottom-nav', $template);
+        $this->assertStringContainsString('aria-label="Мобильная навигация"', $template);
+        $this->assertStringContainsString("route('feed.index')", $template);
+        $this->assertStringContainsString("route('chats.index')", $template);
+        $this->assertStringContainsString("route('communities.index')", $template);
+        $this->assertStringContainsString("route('friends.index')", $template);
+        $this->assertStringContainsString('Лента', $template);
+        $this->assertStringContainsString('Чаты', $template);
+        $this->assertStringContainsString('Сообщества', $template);
+        $this->assertStringContainsString('Друзья', $template);
+
+        $this->assertMatchesRegularExpression('/\.mobile-bottom-nav\s*\{[\s\S]*display:\s*none;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*body\s*\{[\s\S]*padding-bottom:\s*calc\(8px\s*\+\s*var\(--mobile-bottom-nav-height\)\s*\+\s*env\(safe-area-inset-bottom\)\);/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.mobile-bottom-nav\s*\{[\s\S]*position:\s*fixed;[\s\S]*left:\s*8px;[\s\S]*right:\s*8px;[\s\S]*bottom:\s*max\(8px,\s*env\(safe-area-inset-bottom\)\);[\s\S]*display:\s*grid;[\s\S]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\);/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.mobile-bottom-nav-link\s*\{[\s\S]*min-width:\s*0;[\s\S]*height:\s*48px;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.mobile-bottom-nav-label\s*\{[\s\S]*white-space:\s*nowrap;[\s\S]*overflow:\s*hidden;[\s\S]*text-overflow:\s*ellipsis;/m', $stylesheet);
+    }
+
+    public function test_app_sidebar_mobile_profile_menu_holds_personal_links(): void
+    {
+        $template = file_get_contents(resource_path('views/components/app-sidebar.blade.php'));
+        $stylesheet = file_get_contents(resource_path('css/components/app-shell.scss'));
+
+        $this->assertStringContainsString('mobile-profile-menu', $template);
+        $this->assertStringContainsString('data-profile-menu-root', $template);
+        $this->assertStringContainsString('data-profile-menu-toggle', $template);
+        $this->assertStringContainsString('data-profile-menu', $template);
+        $this->assertStringContainsString("route('notifications.index')", $template);
+        $this->assertStringContainsString("route('settings.index')", $template);
+        $this->assertStringContainsString("route('bookmarks.index')", $template);
+        $this->assertStringContainsString("route('profiles.show', \$mobileNavUser)", $template);
+        $this->assertStringContainsString('Уведомления', $template);
+        $this->assertStringContainsString('Настройки', $template);
+        $this->assertStringContainsString('Закладки', $template);
+        $this->assertStringContainsString('Профиль', $template);
+
+        $this->assertMatchesRegularExpression('/\.mobile-profile-menu\s*\{[\s\S]*display:\s*none;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.mobile-profile-menu\s*\{[\s\S]*display:\s*block;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.mobile-profile-menu\s+\.profile-menu\s*\{[\s\S]*top:\s*calc\(100%\s*\+\s*8px\);[\s\S]*bottom:\s*auto;/m', $stylesheet);
+    }
+
+    public function test_app_sidebar_mobile_profile_menu_escapes_shell_clipping(): void
+    {
+        $stylesheet = file_get_contents(resource_path('css/components/app-shell.scss'));
+
+        $this->assertStringContainsString(<<<'CSS'
+    .app-sidebar {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        height: auto;
+        overflow: visible;
+        position: relative;
+        border-right: none;
+CSS, $stylesheet);
+
+        $this->assertStringContainsString(<<<'CSS'
+    .app-sidebar-header {
+        position: relative;
+        z-index: 340;
+        overflow: visible;
+CSS, $stylesheet);
+
+        $this->assertStringContainsString(<<<'CSS'
+    .mobile-profile-menu {
+        position: relative;
+        z-index: 350;
+        display: block;
+CSS, $stylesheet);
+
+        $this->assertStringContainsString(<<<'CSS'
+    .mobile-profile-menu .profile-menu {
+        top: calc(100% + 8px);
+        bottom: auto;
+        right: 0;
+        z-index: 360;
+        width: min(224px, calc(100vw - 20px));
+        max-height: min(240px, calc(100dvh - 96px - var(--mobile-bottom-nav-height) - env(safe-area-inset-bottom)));
+        overflow-y: auto;
+CSS, $stylesheet);
+    }
+
+    public function test_chat_mobile_composer_accounts_for_fixed_bottom_navigation(): void
+    {
+        $stylesheet = file_get_contents(resource_path('css/pages/chat.scss'));
+
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.input-area\s*\{[\s\S]*padding:\s*10px\s+10px\s+calc\(12px\s*\+\s*var\(--mobile-bottom-nav-height\)\s*\+\s*env\(safe-area-inset-bottom\)\);/m', $stylesheet);
+    }
+
     public function test_auth_pages_clip_decorative_glows_at_the_root_viewport(): void
     {
         foreach (['login.scss', 'register.scss'] as $fileName) {
