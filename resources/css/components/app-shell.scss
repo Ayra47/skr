@@ -232,10 +232,14 @@ body {
     body {
         padding: 8px;
         overflow: auto;
+        overflow-x: hidden;
         height: auto;
     }
 
     .app-shell {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
         height: auto;
         min-height: 100%;
         display: flex;
@@ -267,11 +271,15 @@ body {
     }
 
     .app-main {
+        max-width: 100%;
+        min-width: 0;
         height: auto;
         overflow: visible;
     }
 
     .app-scroll {
+        max-width: 100%;
+        min-width: 0;
         overflow: visible;
         height: auto;
     }

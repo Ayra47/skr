@@ -1007,6 +1007,91 @@
     border-color: color-mix(in srgb, var(--danger) 26%, transparent);
 }
 
+@media (max-width: 720px) {
+    .community-scroll,
+    .community-content {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .community-content {
+        overflow-x: clip;
+        padding: 24px 12px 50px;
+    }
+
+    .community-header-row,
+    .community-header-sub,
+    .community-tools {
+        min-width: 0;
+        flex-wrap: wrap;
+    }
+
+    .community-header-sub {
+        align-items: flex-start;
+        overflow-wrap: anywhere;
+    }
+
+    .community-soon-panel,
+    .community-soon-content,
+    .community-list,
+    .community-card-body,
+    .community-card-row,
+    .community-card-meta {
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .community-soon-panel {
+        padding: 18px 16px;
+        border-radius: 18px;
+    }
+
+    .community-soon-glow {
+        right: 0;
+        width: min(420px, 100%);
+        height: min(420px, 100vw);
+    }
+
+    .community-soon-panel p {
+        margin-left: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .community-filter-tabs {
+        width: 100%;
+        max-width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .community-filter-tab {
+        flex: 1 1 calc(50% - 6px);
+        min-width: min(126px, 100%);
+        padding: 0 10px;
+    }
+
+    .community-search-bar {
+        flex-basis: 100%;
+        max-width: 100%;
+        min-width: 0;
+        margin-left: 0;
+    }
+
+    .community-card {
+        max-width: 100%;
+        min-width: 0;
+        gap: 12px;
+        padding: 16px;
+    }
+
+    .community-card-name,
+    .community-card-meta-item,
+    .community-private-badge,
+    .community-badge {
+        overflow-wrap: anywhere;
+    }
+}
+
 
 // ─── Community detail: app-shell glass workspace ─────────────────────────────
 .community-detail-page {
@@ -3419,6 +3504,24 @@
 }
 
 @media (max-width: 640px) {
+    .modal-overlay {
+        padding: 16px 12px;
+    }
+
+    .modal-box {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .modal-actions {
+        flex-wrap: wrap;
+    }
+
+    .community-form-grid {
+        grid-template-columns: 1fr;
+    }
+
     .cm-wiz {
         max-height: calc(100vh - 32px);
     }
