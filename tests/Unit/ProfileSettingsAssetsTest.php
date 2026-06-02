@@ -42,8 +42,28 @@ class ProfileSettingsAssetsTest extends TestCase
         $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*body\.settings-page\s*\{[\s\S]*padding:\s*0;/m', $stylesheet);
         $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*body\.settings-page\s*\{[\s\S]*overflow-y:\s*auto;/m', $stylesheet);
         $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*\.st-shell\s*\{[\s\S]*grid-template-columns:\s*1fr;/m', $stylesheet);
-        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*\.st-sidebar\s*\{[\s\S]*max-height:\s*36svh;/m', $stylesheet);
         $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*\.fields-grid,[\s\S]*grid-template-columns:\s*1fr;/m', $stylesheet);
+    }
+
+    public function test_settings_tablet_layout_collapses_form_grids_before_overflow(): void
+    {
+        $stylesheet = file_get_contents(resource_path('css/pages/settings.scss'));
+
+        $this->assertMatchesRegularExpression('/\.st-field,\s*\.field-wrap\s*\{[^}]*min-width:\s*0;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/\.st-input,\s*\.field-input\s*\{[^}]*min-width:\s*0;[^}]*width:\s*100%;[^}]*box-sizing:\s*border-box;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/\.pseudo-row\s*\{[^}]*min-width:\s*0;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/\.pseudo-row\s+\.field-input\s*\{[^}]*min-width:\s*0;/m', $stylesheet);
+
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*900px\)[\s\S]*\.st-fields-grid,\s*[\s\S]*\.fields-grid,\s*[\s\S]*\.st-fields-grid-3,\s*[\s\S]*\.fields-grid-3\s*\{[\s\S]*grid-template-columns:\s*1fr;/m', $stylesheet);
+    }
+
+    public function test_settings_mobile_sidebar_nav_keeps_usable_height(): void
+    {
+        $stylesheet = file_get_contents(resource_path('css/pages/settings.scss'));
+
+        $this->assertStringNotContainsString('max-height: 36svh;', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*\.st-sidebar\s*\{[\s\S]*max-height:\s*min\(46svh,\s*360px\);[\s\S]*overflow-y:\s*auto;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*\.st-nav\s*\{[\s\S]*flex:\s*0\s+0\s+auto;[\s\S]*min-height:\s*54px;[\s\S]*overflow-x:\s*auto;[\s\S]*overflow-y:\s*hidden;/m', $stylesheet);
     }
 
     public function test_settings_icon_gradients_follow_accent_color_tokens(): void
