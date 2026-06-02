@@ -105,7 +105,12 @@ body.settings-page::after {
     border: 1px solid rgba(210, 232, 255, 0.3);
     background:
         radial-gradient(circle at 34% 18%, rgba(235, 248, 255, 0.6), transparent 32%),
-        linear-gradient(145deg, #76d8ff, #287fcc 58%, #123a65);
+        linear-gradient(
+            145deg,
+            color-mix(in srgb, var(--accent) 96%, transparent),
+            color-mix(in srgb, var(--accent) 60%, #000 40%) 58%,
+            color-mix(in srgb, var(--accent) 30%, #000 70%)
+        );
     box-shadow: 0 14px 32px color-mix(in srgb, var(--accent) 15%, transparent), inset 0 1px rgba(235, 248, 255, 0.44);
 }
 
@@ -209,7 +214,12 @@ body.settings-page::after {
     border-color: rgba(210, 232, 255, 0.3);
     background:
         radial-gradient(circle at 34% 18%, rgba(235, 248, 255, 0.5), transparent 32%),
-        linear-gradient(145deg, #76d8ff, #287fcc 58%, #123a65);
+        linear-gradient(
+            145deg,
+            color-mix(in srgb, var(--accent) 96%, transparent),
+            color-mix(in srgb, var(--accent) 60%, #000 40%) 58%,
+            color-mix(in srgb, var(--accent) 30%, #000 70%)
+        );
     box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 18%, transparent), inset 0 1px rgba(235, 248, 255, 0.44);
 }
 

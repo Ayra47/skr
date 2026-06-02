@@ -45,4 +45,23 @@ class ProfileSettingsAssetsTest extends TestCase
         $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*\.st-sidebar\s*\{[\s\S]*max-height:\s*36svh;/m', $stylesheet);
         $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*640px\)[\s\S]*\.fields-grid,[\s\S]*grid-template-columns:\s*1fr;/m', $stylesheet);
     }
+
+    public function test_settings_icon_gradients_follow_accent_color_tokens(): void
+    {
+        $stylesheet = file_get_contents(resource_path('css/pages/settings.scss'));
+        $normalizedStylesheet = strtolower($stylesheet);
+
+        foreach (['#76d8ff', '#287fcc', '#287fcd', '#123a65'] as $hardcodedBlue) {
+            $this->assertStringNotContainsString($hardcodedBlue, $normalizedStylesheet);
+        }
+
+        $accentGradientPattern = 'linear-gradient\(\s*145deg,\s*'
+            .'color-mix\(in srgb,\s*var\(--accent\)\s*96%,\s*transparent\),\s*'
+            .'color-mix\(in srgb,\s*var\(--accent\)\s*60%,\s*#000\s*40%\)\s*58%,\s*'
+            .'color-mix\(in srgb,\s*var\(--accent\)\s*30%,\s*#000\s*70%\)\s*'
+            .'\)';
+
+        $this->assertMatchesRegularExpression('/\.brand-mark\s*\{[\s\S]*background:\s*[\s\S]*'.$accentGradientPattern.'/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/\.st-nav-item\.active\s+\.st-nav-icon,\s*[\s\S]*\.st-nav-item\.is-active\s+\.st-nav-icon\s*\{[\s\S]*background:\s*[\s\S]*'.$accentGradientPattern.'/m', $stylesheet);
+    }
 }
