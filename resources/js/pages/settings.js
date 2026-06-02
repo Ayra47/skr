@@ -424,14 +424,42 @@ async function initChatSecurityPanel() {
 // ─── Sidebar nav scroll spy ───────────────────────────────────────────────────
 function initNav() {
     const btns = document.querySelectorAll('.settings-nav-btn');
+    const scrollRoot = document.getElementById('settingsScroll');
+
+    function setActive(section) {
+        btns.forEach(btn => {
+            const active = btn.dataset.section === section;
+            btn.classList.toggle('active', active);
+            btn.classList.toggle('is-active', active);
+        });
+    }
+
+    function scrollToSection(section, behavior = 'smooth') {
+        const el = document.getElementById('section-' + section);
+        if (!el) { return; }
+
+        if (scrollRoot) {
+            const rootRect = scrollRoot.getBoundingClientRect();
+            const elRect = el.getBoundingClientRect();
+            scrollRoot.scrollTo({
+                top: elRect.top - rootRect.top + scrollRoot.scrollTop - 18,
+                behavior,
+            });
+        } else {
+            window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 24, behavior });
+        }
+
+        setActive(section);
+    }
+
     btns.forEach(btn => {
         btn.addEventListener('click', () => {
-            const el = document.getElementById('section-' + btn.dataset.section);
-            if (el) {
-                window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 24, behavior: 'smooth' });
+            const section = btn.dataset.section;
+            scrollToSection(section);
+            const id = 'section-' + section;
+            if (document.getElementById(id)) {
+                history.replaceState(null, '', '#' + id);
             }
-            btns.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
         });
     });
 
@@ -439,12 +467,17 @@ function initNav() {
         entries.forEach(entry => {
             if (entry.isIntersecting) {
                 const id = entry.target.id.replace('section-', '');
-                btns.forEach(b => b.classList.toggle('active', b.dataset.section === id));
+                setActive(id);
             }
         });
-    }, { rootMargin: '-30% 0px -60% 0px' });
+    }, { root: scrollRoot ?? null, rootMargin: '-28% 0px -60% 0px' });
 
     document.querySelectorAll('.settings-card').forEach(el => observer.observe(el));
+
+    const hashSection = window.location.hash.replace('#section-', '');
+    if (hashSection) {
+        requestAnimationFrame(() => scrollToSection(hashSection, 'auto'));
+    }
 }
 
 // ─── Avatar ───────────────────────────────────────────────────────────────────

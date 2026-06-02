@@ -31,12 +31,13 @@
 <div class="fd-right-section fd-quick-start" aria-labelledby="fd-quick-start-title">
     <div class="fd-right-label" id="fd-quick-start-title">Быстрый старт</div>
     <div class="fd-quick-start-card">
-        <p>Четыре быстрых действия, чтобы лента стала полезной.</p>
+        <p>Пять быстрых действий, чтобы лента стала полезной.</p>
         <nav class="fd-quick-start-links" aria-label="Быстрый старт">
             <a href="#fd-composer" class="fd-quick-start-link">Написать пост</a>
             <a href="{{ route('friends.index') }}" wire:navigate class="fd-quick-start-link">Добавить друзей</a>
             <a href="{{ route('communities.index') }}" wire:navigate class="fd-quick-start-link">Создать или найти сообщество</a>
             <a href="{{ route('settings.index') }}#section-security" wire:navigate class="fd-quick-start-link">Безопасность и восстановление</a>
+            <a href="{{ route('status.index') }}" class="fd-quick-start-link">Состояние сервиса</a>
         </nav>
     </div>
 </div>
