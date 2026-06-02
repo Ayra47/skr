@@ -62,6 +62,28 @@ class ResponsivePageAssetsTest extends TestCase
         $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.feed-visibility-toggle label,\s*[\s\S]*\.feed-lifetime-toggle label\s*\{[\s\S]*flex:\s*1\s+1\s+0;[\s\S]*min-width:\s*0;/m', $feedStylesheet);
     }
 
+    public function test_feed_small_mobile_visual_rules_keep_filters_and_composer_compact(): void
+    {
+        $stylesheet = file_get_contents(resource_path('css/pages/feed.scss'));
+        $smallMobileStart = strpos($stylesheet, '@media (max-width: 480px)');
+        $smallMobileEnd = strpos($stylesheet, '@media (max-width: 360px)', $smallMobileStart);
+
+        $this->assertNotFalse($smallMobileStart);
+        $this->assertNotFalse($smallMobileEnd);
+
+        $smallMobileStylesheet = substr($stylesheet, $smallMobileStart, $smallMobileEnd - $smallMobileStart);
+
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.fd-shelf\s*\{[\s\S]*min-height:\s*34px;[\s\S]*border-radius:\s*999px;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/@media\s*\(max-width:\s*720px\)[\s\S]*\.fd-shelf-icon\s*\{[\s\S]*width:\s*18px;[\s\S]*height:\s*18px;[\s\S]*background:\s*transparent;[\s\S]*box-shadow:\s*none;/m', $stylesheet);
+        $this->assertMatchesRegularExpression('/\.feed-composer\s*\{[\s\S]*padding:\s*13px;[\s\S]*border-color:\s*var\(--border-2\);[\s\S]*box-shadow:\s*inset\s+0\s+1px\s+var\(--overlay-3\);/m', $smallMobileStylesheet);
+        $this->assertMatchesRegularExpression('/\.feed-composer-actions\s*\{[\s\S]*gap:\s*6px;[\s\S]*padding-top:\s*9px;[\s\S]*margin-top:\s*6px;[\s\S]*border-top:\s*1px\s+solid\s+var\(--border-2\);/m', $smallMobileStylesheet);
+        $this->assertMatchesRegularExpression('/\.feed-file-button span,\s*[\s\S]*\.feed-poll-toggle,\s*[\s\S]*\.feed-whisper-toggle\s*\{[\s\S]*height:\s*30px;[\s\S]*padding:\s*0\s+9px;[\s\S]*border-color:\s*transparent;[\s\S]*background:\s*var\(--overlay-3\);/m', $smallMobileStylesheet);
+        $this->assertMatchesRegularExpression('/\.feed-visibility-toggle,\s*[\s\S]*\.feed-lifetime-toggle\s*\{[\s\S]*width:\s*auto;[\s\S]*flex:\s*1\s+1\s+150px;[\s\S]*border-color:\s*transparent;[\s\S]*background:\s*var\(--overlay-3\);/m', $smallMobileStylesheet);
+        $this->assertMatchesRegularExpression('/\.feed-submit\s*\{[\s\S]*width:\s*auto;[\s\S]*flex:\s*1\s+1\s+118px;[\s\S]*height:\s*30px;[\s\S]*border-radius:\s*999px;/m', $smallMobileStylesheet);
+        $this->assertMatchesRegularExpression('/\.feed-composer \.feed-avatar\s*\{[\s\S]*display:\s*none;/m', $smallMobileStylesheet);
+        $this->assertMatchesRegularExpression('/\.feed-visibility-toggle span,\s*[\s\S]*\.feed-lifetime-toggle span\s*\{[\s\S]*white-space:\s*nowrap;/m', $smallMobileStylesheet);
+    }
+
     public function test_feed_attachment_file_inputs_are_clipped_without_affecting_layout_width(): void
     {
         $stylesheet = file_get_contents(resource_path('css/pages/feed.scss'));
