@@ -23,8 +23,11 @@ class ProfileController extends Controller
         if (! $viewer->is($user)) {
             $access = $profileSetting?->profile_access ?? ProfileSetting::AUDIENCE_EVERYONE;
 
-            if ($access === ProfileSetting::AUDIENCE_NONE ||
-                ($access === ProfileSetting::AUDIENCE_FRIENDS && ! $isFriend)) {
+            if ($access === ProfileSetting::AUDIENCE_NONE) {
+                abort(403);
+            }
+
+            if ($access === ProfileSetting::AUDIENCE_FRIENDS && ! $isFriend) {
                 $allFriends = $viewer->friends->merge($viewer->friendOf)->unique('id');
                 $allFriends->load('userKey');
 

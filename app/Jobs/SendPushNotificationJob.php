@@ -61,7 +61,6 @@ class SendPushNotificationJob implements ShouldQueue
             'sender_id' => $this->senderId,
             'sender_login' => $this->senderLogin,
             'recipient_id' => $this->recipientId,
-            'encrypted_payload' => $this->encryptedPayload,
         ]);
 
         foreach ($subscriptions as $sub) {

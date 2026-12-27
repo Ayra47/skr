@@ -15,7 +15,7 @@ class MessagePinnedEvent implements ShouldBroadcastNow
     public function __construct(
         public int $messageId,
         public int $conversationId,
-        public string $encryptedPayload,
+        public ?string $encryptedPayload,
         public bool $pinned,
         public int $recipientId,
     ) {}
@@ -36,6 +36,7 @@ class MessagePinnedEvent implements ShouldBroadcastNow
             'id' => $this->messageId,
             'conversation_id' => $this->conversationId,
             'encrypted_payload' => $this->encryptedPayload,
+            'content_available' => $this->encryptedPayload !== null,
             'pinned' => $this->pinned,
         ];
     }

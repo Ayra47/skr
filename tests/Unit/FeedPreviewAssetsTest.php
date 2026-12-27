@@ -136,6 +136,14 @@ class FeedPreviewAssetsTest extends TestCase
         $this->assertStringContainsString('data-feed-whisper-hint', $template);
         $this->assertStringContainsString('Абсолютно анонимный пост, даже ваш псевдоним будет скрыт.', $template);
         $this->assertStringContainsString('.feed-whisper-hint', $stylesheet);
-        $this->assertStringContainsString('color: rgb(91, 96, 109);', $stylesheet);
+        $this->assertStringContainsString('color: var(--text-muted);', $stylesheet);
+    }
+
+    public function test_empty_state_primary_action_uses_readable_text_on_accent_background(): void
+    {
+        $stylesheet = file_get_contents(resource_path('css/pages/feed.scss'));
+
+        $this->assertMatchesRegularExpression('/\.feed-empty-action\.is-primary\s*\{[^}]*color:\s*var\(--text-on-light\);/s', $stylesheet);
+        $this->assertMatchesRegularExpression('/\.feed-empty-action\.is-primary:hover\s*\{[^}]*color:\s*var\(--text-on-light\);/s', $stylesheet);
     }
 }

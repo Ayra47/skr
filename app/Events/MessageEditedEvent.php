@@ -31,10 +31,13 @@ class MessageEditedEvent implements ShouldBroadcastNow
 
     public function broadcastWith(): array
     {
+        $encryptedPayload = $this->encryptedPayload ?? $this->message->encrypted_payload;
+
         return [
             'id' => $this->message->id,
             'conversation_id' => $this->message->conversation_id,
-            'encrypted_payload' => $this->encryptedPayload ?? $this->message->encrypted_payload,
+            'encrypted_payload' => $encryptedPayload,
+            'content_available' => $encryptedPayload !== null,
             'edited_at' => $this->message->edited_at->toIso8601String(),
         ];
     }

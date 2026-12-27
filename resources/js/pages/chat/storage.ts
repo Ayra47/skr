@@ -4,7 +4,7 @@ import { fetchJson, post } from "./api";
 import { showNotification } from "./ui";
 import type { Message } from "./types";
 
-let currentStoragePreference = "server";
+let currentStoragePreference = "device";
 
 export function getStoragePreference(): string {
     return currentStoragePreference;
@@ -15,13 +15,17 @@ export async function loadStoragePreference(): Promise<void> {
         "/chat/settings",
     );
     if (data.success) {
-        currentStoragePreference = data.storage_preference;
+        currentStoragePreference = normalizeStoragePreference(data.storage_preference);
         const storageSelect = document.getElementById("storageSelect") as HTMLSelectElement | null;
         if (storageSelect) {
-            storageSelect.value = data.storage_preference;
+            storageSelect.value = currentStoragePreference;
         }
-        toggleDeviceExport(data.storage_preference);
+        toggleDeviceExport(currentStoragePreference);
     }
+}
+
+function normalizeStoragePreference(value: string | null | undefined): string {
+    return value === "browser" ? "browser" : "device";
 }
 
 export function toggleDeviceExport(pref: string): void {
@@ -32,9 +36,9 @@ export function toggleDeviceExport(pref: string): void {
 }
 
 export async function updateStoragePreference(value: string): Promise<void> {
-    currentStoragePreference = value;
-    toggleDeviceExport(value);
-    await post("/chat/settings", { storage_preference: value });
+    currentStoragePreference = normalizeStoragePreference(value);
+    toggleDeviceExport(currentStoragePreference);
+    await post("/chat/settings", { storage_preference: currentStoragePreference });
     showNotification("настройки сохранены");
 }
 

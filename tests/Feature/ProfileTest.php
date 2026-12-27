@@ -6,6 +6,7 @@ use App\Models\Conversation;
 use App\Models\ConversationMember;
 use App\Models\FeedPost;
 use App\Models\FeedPostAttachment;
+use App\Models\ProfileSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -120,6 +121,53 @@ class ProfileTest extends TestCase
             ->assertDontSeeText('Написать');
     }
 
+    public function test_profile_access_none_forbids_non_self_viewer(): void
+    {
+        $viewer = $this->makeUser('viewer-login', 'viewer-pseudo');
+        $profileUser = $this->makeUser('profile-login', 'profile-pseudo');
+
+        $profileUser->profileSetting()->create([
+            'profile_access' => ProfileSetting::AUDIENCE_NONE,
+        ]);
+
+        $this->actingAs($viewer)
+            ->get(route('profiles.show', $profileUser))
+            ->assertForbidden();
+    }
+
+    public function test_profile_access_none_forbids_friend_viewer(): void
+    {
+        $viewer = $this->makeUser('viewer-login', 'viewer-pseudo');
+        $profileUser = $this->makeUser('profile-login', 'profile-pseudo');
+        $this->befriend($viewer, $profileUser);
+
+        $profileUser->profileSetting()->create([
+            'profile_access' => ProfileSetting::AUDIENCE_NONE,
+        ]);
+
+        $this->actingAs($viewer)
+            ->get(route('profiles.show', $profileUser))
+            ->assertForbidden();
+    }
+
+    public function test_friends_only_profile_access_shows_hidden_page_to_non_friend(): void
+    {
+        $viewer = $this->makeUser('viewer-login', 'viewer-pseudo');
+        $profileUser = $this->makeUser('profile-login', 'profile-pseudo');
+
+        $profileUser->profileSetting()->create([
+            'profile_access' => ProfileSetting::AUDIENCE_FRIENDS,
+        ]);
+
+        $this->withoutVite();
+
+        $this->actingAs($viewer)->get(route('profiles.show', $profileUser))
+            ->assertOk()
+            ->assertSeeText('Профиль скрыт')
+            ->assertDontSeeText('Написать')
+            ->assertDontSeeText('Safety code');
+    }
+
     public function test_profile_page_shows_common_group_chats_and_marks_groups_as_coming_soon(): void
     {
         $viewer = $this->makeUser('viewer-login', 'viewer-pseudo');
@@ -157,6 +205,43 @@ class ProfileTest extends TestCase
             ->assertSeeText('Общие группы')
             ->assertSeeText('скоро')
             ->assertSeeText('1 общий друг');
+    }
+
+    public function test_hidden_profile_count_stats_use_count_independent_labels(): void
+    {
+        $viewer = $this->makeUser('viewer-login', 'viewer-pseudo');
+        $profileUser = $this->makeUser('profile-login', 'profile-pseudo');
+        $sharedFriend = $this->makeUser('shared-login', 'shared-pseudo');
+
+        $this->befriend($viewer, $sharedFriend);
+        $this->befriend($profileUser, $sharedFriend);
+
+        $profileUser->profileSetting()->create([
+            'shared_friends_count_visibility' => ProfileSetting::AUDIENCE_NONE,
+            'feed_posts_count_visibility' => ProfileSetting::AUDIENCE_NONE,
+        ]);
+
+        FeedPost::query()->create([
+            'user_id' => $profileUser->id,
+            'body' => 'first visible profile post',
+            'visibility' => FeedPost::VISIBILITY_PUBLIC,
+        ]);
+        FeedPost::query()->create([
+            'user_id' => $profileUser->id,
+            'body' => 'second visible profile post',
+            'visibility' => FeedPost::VISIBILITY_PUBLIC,
+        ]);
+
+        $this->withoutVite();
+
+        $this->actingAs($viewer)->get(route('profiles.show', $profileUser))
+            ->assertOk()
+            ->assertSeeText('общие друзья')
+            ->assertSeeText('посты в ленте')
+            ->assertDontSeeText('1 общий друг')
+            ->assertDontSeeText('общий друг')
+            ->assertDontSeeText('2 поста в ленте')
+            ->assertDontSeeText('поста в ленте');
     }
 
     public function test_profile_menu_links_to_current_user_profile(): void

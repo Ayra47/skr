@@ -76,7 +76,8 @@
                                 ? ($latestPreview['type'] === \App\Models\Message::TYPE_SYSTEM ? 'обновление группы' : '…')
                                 : ($isGroup ? 'группа' : 'нет сообщений');
                         @endphp
-                        <div class="conversation-item row-btn conversation-row"
+                        <a class="conversation-item row-btn conversation-row"
+                            href="{{ route('chats.index', ['conversation' => $conv->id]) }}"
                             data-conv-id="{{ $conv->id }}"
                             data-conv-type="{{ $isGroup ? 'group' : 'direct' }}"
                             @if(!$isGroup) data-partner-id="{{ $partner->id }}" @endif
@@ -104,7 +105,7 @@
                                     {{ $conv->latestMessage->created_at->diffForHumans(null, true) }}
                                 @endif
                             </div>
-                        </div>
+                        </a>
                     @empty
                     @endforelse
 
@@ -113,7 +114,8 @@
                             <div class="conv-section-label">друзья</div>
                         @endif
                         @foreach($friendsWithoutConv as $friend)
-                            <div class="conversation-item row-btn conversation-row"
+                            <a class="conversation-item row-btn conversation-row"
+                                href="{{ route('chats.index', ['with' => $friend->id, 'login' => $friend->pseudonym]) }}"
                                 data-partner-id="{{ $friend->id }}"
                                 data-partner-login="{{ $friend->pseudonym }}"
                                 data-avatar-url="{{ $friend->avatar ? '/storage/'.$friend->avatar : '' }}">
@@ -122,7 +124,7 @@
                                     <div class="conv-name conversation-name">{{ $friend->pseudonym }}</div>
                                     <div class="conv-preview conversation-preview">нет сообщений</div>
                                 </div>
-                            </div>
+                            </a>
                         @endforeach
                     @endif
 
@@ -138,7 +140,14 @@
     </x-slot:sidebar>
 
     {{-- Main chat pane --}}
-    <div class="chat-pane chat-main" id="chatPane">
+    <div
+        @class([
+            'chat-pane chat-main',
+            'chat-pane--mobile-detail-state' => request()->hasAny(['conversation', 'with']),
+            'chat-pane--mobile-list-state' => ! request()->hasAny(['conversation', 'with']),
+        ])
+        id="chatPane"
+    >
         <div id="chatHeader" class="chat-header" style="display:none">
             <div class="chat-header-avatar" id="chatAvatar"></div>
             <div class="chat-header-info">

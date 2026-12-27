@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\LoginHistory;
 use App\Models\ProfileSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -82,5 +83,35 @@ class ProfileSettingsTest extends TestCase
 
         $this->assertSame(ProfileSetting::AUDIENCE_FRIENDS, $settings->community_activity_visibility);
         $this->assertSame(ProfileSetting::AUDIENCE_FRIENDS, $settings->community_posts_profile_visibility);
+    }
+
+    public function test_settings_history_labels_backup_login_events(): void
+    {
+        $user = User::factory()->create();
+
+        LoginHistory::create([
+            'user_id' => $user->id,
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'Mozilla/5.0',
+            'event' => 'backup_login_success',
+            'created_at' => now()->subMinute(),
+        ]);
+
+        LoginHistory::create([
+            'user_id' => $user->id,
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'Mozilla/5.0',
+            'event' => 'backup_login_fail',
+            'created_at' => now(),
+        ]);
+
+        $this->withoutVite();
+
+        $this->actingAs($user)
+            ->get(route('settings.index'))
+            ->assertOk()
+            ->assertSeeText('успешный вход по резервному коду')
+            ->assertSeeText('неуспешный вход по резервному коду')
+            ->assertDontSeeText('смена ключа');
     }
 }

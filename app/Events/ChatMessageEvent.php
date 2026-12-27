@@ -34,16 +34,21 @@ class ChatMessageEvent implements ShouldBroadcastNow
     public function broadcastWith(): array
     {
         $conversation = $this->message->conversation;
+        $encryptedPayload = $this->message->type === Message::TYPE_SYSTEM
+            ? ''
+            : ($this->encryptedPayload ?? $this->message->encrypted_payload);
 
         return [
             'id' => $this->message->id,
             'type' => $this->message->type,
             'conversation_id' => $this->message->conversation_id,
+            'client_message_id' => $this->message->client_message_id,
             'conversation_type' => $conversation?->type ?? Conversation::TYPE_DIRECT,
             'conversation_title' => $conversation?->title,
             'sender_id' => $this->message->sender_id,
             'sender_login' => $this->senderLogin,
-            'encrypted_payload' => $this->message->type === Message::TYPE_SYSTEM ? '' : ($this->encryptedPayload ?? $this->message->encrypted_payload),
+            'encrypted_payload' => $encryptedPayload,
+            'content_available' => $this->message->type === Message::TYPE_SYSTEM || $encryptedPayload !== null,
             'system_payload' => $this->message->system_payload,
             'created_at' => $this->message->created_at->toIso8601String(),
         ];

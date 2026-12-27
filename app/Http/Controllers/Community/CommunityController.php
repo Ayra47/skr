@@ -35,7 +35,8 @@ class CommunityController extends Controller
                 'success' => true,
                 'community' => $community->only([
                     'id', 'name', 'slug', 'description', 'join_mode', 'visibility',
-                    'member_count', 'post_count', 'invite_policy', 'posting_policy',
+                    'avatar_path', 'member_count', 'post_count', 'member_limit',
+                    'default_post_ttl_seconds', 'invite_policy', 'posting_policy',
                     'allow_posts_in_member_feed', 'hide_real_names',
                     'show_key_fingerprints', 'anonymous_reactions_enabled',
                     'created_at',
@@ -52,11 +53,24 @@ class CommunityController extends Controller
 
         $selectedTopic = $this->selectedTopic($request, $topics);
         $posts = $selectedTopic
-            ? $selectedTopic->posts()->with(['author'])->orderByDesc('created_at')->limit(50)->get()
+            ? $selectedTopic->posts()->with(['author', 'files', 'poll.options'])->orderByDesc('created_at')->limit(50)->get()
             : collect();
+        $pollVotedOptionIds = $posts
+            ->pluck('poll')
+            ->filter()
+            ->mapWithKeys(fn ($poll) => [$poll->id => $poll->votedOptionIds($user->id)])
+            ->all();
 
         $members = $community->members()->with('user')->orderBy('role')->orderBy('created_at')->get();
         $friends = $user->friends->merge($user->friendOf)->unique('id')->sortBy('login')->values();
+        $memberRoleActions = $members
+            ->mapWithKeys(fn ($member): array => [
+                $member->id => [
+                    'can_promote' => $this->policy->canPromoteToAdmin($user, $member),
+                    'can_demote' => $this->policy->canDemoteAdmin($user, $member),
+                ],
+            ])
+            ->all();
 
         return view('pages.communities.show', [
             'community' => $community,
@@ -65,10 +79,36 @@ class CommunityController extends Controller
             'selectedTopic' => $selectedTopic,
             'posts' => $posts,
             'members' => $members,
+            'pollVotedOptionIds' => $pollVotedOptionIds,
             'latestEpoch' => CommunityKeyEpoch::where('community_id', $community->id)->orderByDesc('epoch_number')->first(),
             'friends' => $friends,
             'canInvite' => $this->policy->canInvite($user, $community),
+            'canManageSettings' => $this->policy->canManageSettings($user, $community),
             'canManageTopics' => $this->policy->canManageTopic($user, $community),
+            'canCompose' => $selectedTopic !== null && $this->policy->canPostInTopic($user, $selectedTopic),
+            'memberRoleActions' => $memberRoleActions,
+            'memberLimitReached' => $community->hasReachedMemberLimit(),
+            'settingsVisibilityOptions' => [
+                Community::VISIBILITY_PUBLIC => 'Публичное',
+                Community::VISIBILITY_PRIVATE => 'Приватное',
+                Community::VISIBILITY_HIDDEN => 'Скрытое',
+            ],
+            'settingsInvitePolicyOptions' => [
+                Community::INVITE_POLICY_ALL_MEMBERS => 'Все участники',
+                Community::INVITE_POLICY_MODERATORS_ONLY => 'Только модераторы',
+            ],
+            'settingsTtlOptions' => [
+                '' => 'Навсегда',
+                '3600' => '1 час',
+                '86400' => '24 часа',
+                '604800' => '7 дней',
+            ],
+            'settingsMemberLimitOptions' => [
+                '' => 'Безлимит',
+            ] + array_combine(
+                array_map('strval', Community::ALLOWED_MEMBER_LIMITS),
+                array_map('strval', Community::ALLOWED_MEMBER_LIMITS),
+            ),
         ]);
     }
 

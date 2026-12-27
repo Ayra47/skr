@@ -1,5 +1,6 @@
 @php
     $isModal = $isModal ?? false;
+    $attachmentRouteName = $attachmentRouteName ?? 'feed.posts.attachments.show';
 @endphp
 
 @if($attachments->isNotEmpty())
@@ -11,7 +12,7 @@
                     $isImageAttachment = is_string($attachment->mime) && str_starts_with($attachment->mime, 'image/');
                     $isVideoAttachment = is_string($attachment->mime) && str_starts_with($attachment->mime, 'video/');
                     $isMediaAttachment = $isImageAttachment || $isVideoAttachment;
-                    $attachmentUrl = route('feed.posts.attachments.show', [$post, $attachment]);
+                    $attachmentUrl = route($attachmentRouteName, [$post, $attachment]);
                 @endphp
 
                 <div
@@ -82,13 +83,9 @@
                             $index = $loop->index;
                             $isImageAttachment = is_string($attachment->mime) && str_starts_with($attachment->mime, 'image/');
                             $isVideoAttachment = is_string($attachment->mime) && str_starts_with($attachment->mime, 'video/');
-                            $attachmentUrl = route('feed.posts.attachments.show', [$post, $attachment]);
+                            $attachmentUrl = route($attachmentRouteName, [$post, $attachment]);
                             $thumbnailUrl = $isImageAttachment && filled($attachment->thumbnail_path)
-                                ? route('feed.posts.attachments.show', [
-                                    'post' => $post,
-                                    'attachment' => $attachment,
-                                    'thumbnail' => 1,
-                                ])
+                                ? route($attachmentRouteName, [$post, $attachment, 'thumbnail' => 1])
                                 : $attachmentUrl;
                         @endphp
 

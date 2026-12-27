@@ -126,6 +126,7 @@
                     Отправить
                 </button>
             </div>
+            <div id="recipientPreview" class="fr-code-preview" aria-live="polite"></div>
         </div>
 
     </div>

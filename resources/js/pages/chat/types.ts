@@ -2,7 +2,9 @@ export interface Message {
     id: number;
     type?: "message" | "system";
     sender_id: number;
-    encrypted_payload: string;
+    client_message_id?: string | null;
+    encrypted_payload: string | null;
+    content_available?: boolean;
     system_payload?: {
         event?: string;
         actor?: string;

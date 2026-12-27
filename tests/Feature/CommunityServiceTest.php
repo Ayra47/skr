@@ -23,14 +23,17 @@ use App\Services\Community\CommunityDirectInviteService;
 use App\Services\Community\CommunityInviteService;
 use App\Services\Community\CommunityJoinService;
 use App\Services\Community\CommunityKeyDeliveryService;
+use App\Services\Community\CommunityMemberManagementService;
 use App\Services\Community\CommunityPolicyService;
 use App\Services\Community\CommunityPostService;
 use App\Services\Community\CommunityReadStateService;
+use App\Services\Community\CommunitySettingsService;
 use App\Services\Community\CommunityTopicService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
-use RuntimeException;
 use Tests\TestCase;
 
 class CommunityServiceTest extends TestCase
@@ -233,6 +236,81 @@ class CommunityServiceTest extends TestCase
 
         $this->assertFalse($policy->canManageTopic($memberUser, $community));
         $this->assertTrue($policy->canManageTopic($modUser, $community));
+    }
+
+    #[Test]
+    public function policy_can_manage_settings_requires_active_owner_or_admin(): void
+    {
+        $policy = new CommunityPolicyService;
+        $community = Community::factory()->create();
+        $owner = User::factory()->create();
+        $admin = User::factory()->create();
+        $moderator = User::factory()->create();
+        $inactiveAdmin = User::factory()->create();
+
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        CommunityMember::factory()->admin()->for($community)->for($admin)->create();
+        CommunityMember::factory()->moderator()->for($community)->for($moderator)->create();
+        CommunityMember::factory()->admin()->for($community)->for($inactiveAdmin)->create([
+            'status' => CommunityMember::STATUS_LEFT,
+        ]);
+
+        $this->assertTrue($policy->canManageSettings($owner, $community));
+        $this->assertTrue($policy->canManageSettings($admin, $community));
+        $this->assertFalse($policy->canManageSettings($moderator, $community));
+        $this->assertFalse($policy->canManageSettings($inactiveAdmin, $community));
+    }
+
+    #[Test]
+    public function policy_can_promote_and_demote_admin_guards_roles_and_communities(): void
+    {
+        $policy = new CommunityPolicyService;
+        $community = Community::factory()->create();
+        $otherCommunity = Community::factory()->create();
+        $owner = User::factory()->create();
+        $admin = User::factory()->create();
+        $moderator = User::factory()->create();
+        $member = User::factory()->create();
+        $targetAdmin = User::factory()->create();
+        $targetOwner = User::factory()->create();
+        $otherMember = User::factory()->create();
+
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        CommunityMember::factory()->admin()->for($community)->for($admin)->create();
+        CommunityMember::factory()->moderator()->for($community)->for($moderator)->create();
+        $memberRecord = CommunityMember::factory()->for($community)->for($member)->create();
+        $moderatorRecord = CommunityMember::factory()->moderator()->for($community)->create();
+        $adminRecord = CommunityMember::factory()->admin()->for($community)->for($targetAdmin)->create();
+        $ownerRecord = CommunityMember::factory()->owner()->for($community)->for($targetOwner)->create();
+        $otherRecord = CommunityMember::factory()->for($otherCommunity)->for($otherMember)->create();
+
+        $this->assertTrue($policy->canPromoteToAdmin($owner, $memberRecord));
+        $this->assertTrue($policy->canPromoteToAdmin($admin, $moderatorRecord));
+        $this->assertFalse($policy->canPromoteToAdmin($moderator, $memberRecord));
+        $this->assertFalse($policy->canPromoteToAdmin($owner, $adminRecord));
+        $this->assertFalse($policy->canPromoteToAdmin($owner, $ownerRecord));
+        $this->assertFalse($policy->canPromoteToAdmin($owner, $otherRecord));
+
+        $this->assertTrue($policy->canDemoteAdmin($owner, $adminRecord));
+        $this->assertTrue($policy->canDemoteAdmin($admin, $adminRecord));
+        $this->assertFalse($policy->canDemoteAdmin($moderator, $adminRecord));
+        $this->assertFalse($policy->canDemoteAdmin($owner, $memberRecord));
+        $this->assertFalse($policy->canDemoteAdmin($owner, $ownerRecord));
+    }
+
+    #[Test]
+    public function community_knows_when_active_member_limit_is_reached(): void
+    {
+        $community = Community::factory()->create(['member_limit' => 5, 'member_count' => 0]);
+        CommunityMember::factory()->count(4)->for($community)->create();
+        CommunityMember::factory()->for($community)->create(['status' => CommunityMember::STATUS_LEFT]);
+
+        $this->assertFalse($community->hasReachedMemberLimit());
+
+        CommunityMember::factory()->for($community)->create();
+
+        $this->assertTrue($community->hasReachedMemberLimit());
+        $this->assertFalse(Community::factory()->create(['member_limit' => null])->hasReachedMemberLimit());
     }
 
     // -------------------------------------------------------------------------
@@ -576,8 +654,9 @@ class CommunityServiceTest extends TestCase
             'member_count' => 5,
             'member_limit' => 5,
         ]);
+        CommunityMember::factory()->count(5)->for($community)->create();
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(InvalidArgumentException::class);
 
         $service->joinPublic($user, $community);
     }
@@ -988,11 +1067,140 @@ class CommunityServiceTest extends TestCase
         $service = $this->makeDirectInviteService();
         $invitee = User::factory()->create();
         $community = Community::factory()->create(['member_count' => 5, 'member_limit' => 5]);
+        CommunityMember::factory()->count(5)->for($community)->create();
         $invite = CommunityDirectInvite::factory()->pending()->for($community)->create(['invitee_id' => $invitee->id]);
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(InvalidArgumentException::class);
 
         $service->acceptInvite($invitee, $invite);
+    }
+
+    // -------------------------------------------------------------------------
+    // CommunityMemberManagementService
+    // -------------------------------------------------------------------------
+
+    #[Test]
+    public function member_management_promotes_moderator_or_member_to_admin_with_audit(): void
+    {
+        $owner = User::factory()->create();
+        $target = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        $targetMember = CommunityMember::factory()->moderator()->for($community)->for($target)->create();
+
+        $updated = (new CommunityMemberManagementService(
+            new CommunityPolicyService,
+            new CommunityAuditService,
+        ))->promoteToAdmin($owner, $targetMember);
+
+        $this->assertSame(CommunityMember::ROLE_ADMIN, $updated->role);
+        $this->assertDatabaseHas('community_audit_log', [
+            'community_id' => $community->id,
+            'actor_id' => $owner->id,
+            'target_user_id' => $target->id,
+            'action' => CommunityAuditLog::ACTION_ROLE_CHANGED,
+        ]);
+    }
+
+    #[Test]
+    public function member_management_rejects_privilege_escalation_and_owner_role_changes(): void
+    {
+        $member = User::factory()->create();
+        $target = User::factory()->create();
+        $owner = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->for($community)->for($member)->create();
+        $targetMember = CommunityMember::factory()->for($community)->for($target)->create();
+        $ownerMember = CommunityMember::factory()->owner()->for($community)->for($owner)->create();
+        $service = new CommunityMemberManagementService(new CommunityPolicyService, new CommunityAuditService);
+
+        $this->assertThrows(fn () => $service->promoteToAdmin($member, $targetMember), InvalidArgumentException::class);
+        $this->assertSame(CommunityMember::ROLE_MEMBER, $targetMember->fresh()->role);
+        $this->assertFalse((new CommunityPolicyService)->canDemoteAdmin($owner, $ownerMember));
+    }
+
+    #[Test]
+    public function member_management_demotes_admin_to_member_with_audit(): void
+    {
+        $actor = User::factory()->create();
+        $target = User::factory()->create();
+        $community = Community::factory()->create();
+        CommunityMember::factory()->admin()->for($community)->for($actor)->create();
+        $targetMember = CommunityMember::factory()->admin()->for($community)->for($target)->create();
+
+        $updated = (new CommunityMemberManagementService(
+            new CommunityPolicyService,
+            new CommunityAuditService,
+        ))->demoteAdmin($actor, $targetMember);
+
+        $this->assertSame(CommunityMember::ROLE_MEMBER, $updated->role);
+        $this->assertDatabaseHas('community_audit_log', [
+            'community_id' => $community->id,
+            'actor_id' => $actor->id,
+            'target_user_id' => $target->id,
+            'action' => CommunityAuditLog::ACTION_ROLE_CHANGED,
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // CommunitySettingsService
+    // -------------------------------------------------------------------------
+
+    #[Test]
+    public function settings_service_updates_only_allowed_fields_and_logs_field_names(): void
+    {
+        Storage::fake('public');
+
+        $actor = User::factory()->create();
+        $community = Community::factory()->create([
+            'name' => 'Original name',
+            'description' => 'Old description',
+            'invite_policy' => Community::INVITE_POLICY_ALL_MEMBERS,
+            'join_mode' => Community::JOIN_OPEN,
+            'posting_policy' => Community::POSTING_POLICY_EVERYONE,
+        ]);
+        CommunityMember::factory()->owner()->for($community)->for($actor)->create();
+
+        $updated = (new CommunitySettingsService(new CommunityPolicyService, new CommunityAuditService))->update(
+            $actor,
+            $community,
+            [
+                'name' => 'Ignored name',
+                'description' => 'New description',
+                'invite_policy' => Community::INVITE_POLICY_MODERATORS_ONLY,
+                'visibility' => Community::VISIBILITY_PRIVATE,
+                'default_post_ttl_seconds' => 86400,
+                'member_limit' => 100,
+                'join_mode' => Community::JOIN_REQUEST,
+                'posting_policy' => Community::POSTING_POLICY_MODERATORS_ONLY,
+            ],
+            UploadedFile::fake()->image('avatar.png'),
+        );
+
+        $this->assertSame('Original name', $updated->name);
+        $this->assertSame(Community::JOIN_OPEN, $updated->join_mode);
+        $this->assertSame(Community::POSTING_POLICY_EVERYONE, $updated->posting_policy);
+        $this->assertSame('New description', $updated->description);
+        $this->assertSame(100, $updated->member_limit);
+        $this->assertNotNull($updated->avatar_path);
+        Storage::disk('public')->assertExists($updated->avatar_path);
+
+        $log = CommunityAuditLog::where('community_id', $community->id)
+            ->where('action', CommunityAuditLog::ACTION_SETTINGS_UPDATED)
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertEqualsCanonicalizing([
+            'avatar_path',
+            'description',
+            'invite_policy',
+            'visibility',
+            'default_post_ttl_seconds',
+            'member_limit',
+        ], $log->payload['fields']);
+        $this->assertArrayNotHasKey('path', $log->payload);
+        $this->assertArrayNotHasKey('old_avatar_path', $log->payload);
+        $this->assertArrayNotHasKey('new_avatar_path', $log->payload);
     }
 
     #[Test]

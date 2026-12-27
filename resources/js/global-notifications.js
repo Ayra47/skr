@@ -45,7 +45,7 @@ const Crypto = {
 // ─── IndexedDB (same DB as chat.js) ──────────────────────────────────────────
 async function idbGet(store, key) {
     return new Promise((resolve, reject) => {
-        const req = indexedDB.open('skr_chat', 2);
+        const req = indexedDB.open('skr_chat', 3);
         req.onupgradeneeded = (e) => {
             const db = e.target.result;
             if (!db.objectStoreNames.contains('keys')) {
@@ -63,6 +63,47 @@ async function idbGet(store, key) {
             r.onerror   = () => reject(r.error);
         };
         req.onerror = () => reject(req.error);
+    });
+}
+
+async function idbPut(store, value) {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open('skr_chat', 3);
+        req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains('keys')) {
+                db.createObjectStore('keys');
+            }
+            if (!db.objectStoreNames.contains('messages')) {
+                const ms = db.createObjectStore('messages', { keyPath: 'id' });
+                ms.createIndex('by_conv', 'conversation_id');
+            }
+        };
+        req.onsuccess = (e) => {
+            const tx = e.target.result.transaction(store, 'readwrite');
+            const r = tx.objectStore(store).put(value);
+            r.onsuccess = () => resolve();
+            r.onerror = () => reject(r.error);
+        };
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function idbPatchMessageContent(messageId, conversationId, encryptedPayload, editedAt = null) {
+    if (!encryptedPayload) { return; }
+
+    let existing = null;
+    try {
+        existing = await idbGet('messages', messageId);
+    } catch {}
+
+    await idbPut('messages', {
+        ...(existing ?? {}),
+        id: messageId,
+        conversation_id: conversationId,
+        encrypted_payload: encryptedPayload,
+        content_available: true,
+        ...(editedAt ? { edited_at: editedAt } : {}),
     });
 }
 
@@ -218,32 +259,53 @@ Promise.all([loadPrefs(), loadPrivateKey()]).then(async () => {
         showToast(senderLogin, senderId, text, conversationId, conversationType, conversationTitle);
     });
 
-    window.Echo.private('chat.' + userId).listen('.chat.message', async (e) => {
-        playPing();
+    window.Echo.private('chat.' + userId)
+        .listen('.chat.message', async (e) => {
+            playPing();
 
-        if (window.currentConvId && window.currentConvId === e.conversation_id) { return; }
+            if (window.currentConvId && window.currentConvId === e.conversation_id) { return; }
 
-        // Give chat.js a tick to fire skr:incoming first (it runs in the same Echo handler)
-        await new Promise(r => setTimeout(r, 0));
-        if (toastedIds.has(e.id)) { return; }
+            // Give chat.js a tick to fire skr:incoming first (it runs in the same Echo handler)
+            await new Promise(r => setTimeout(r, 0));
+            if (toastedIds.has(e.id)) { return; }
 
-        // Decrypt here (works on any page as long as the key is in IndexedDB)
-        let text = null;
-        try {
-            text = await decryptPayload(e.encrypted_payload, e.sender_id);
-        } catch (e) {
-            showToast('System', e.sender_id, 'Ошибка!');
-        }
+            if (e.type !== 'system' && e.encrypted_payload) {
+                await idbPut('messages', {
+                    id: e.id,
+                    conversation_id: e.conversation_id,
+                    sender_id: e.sender_id,
+                    client_message_id: e.client_message_id ?? null,
+                    encrypted_payload: e.encrypted_payload,
+                    content_available: true,
+                    system_payload: e.system_payload ?? null,
+                    created_at: e.created_at,
+                    delivered_at: null,
+                    read_at: null,
+                }).catch(() => {});
+            }
 
-        toastedIds.add(e.id);
+            // Decrypt here (works on any page as long as the key is in IndexedDB)
+            let text = null;
+            try {
+                text = await decryptPayload(e.encrypted_payload, e.sender_id);
+            } catch (e) {
+                showToast('System', e.sender_id, 'Ошибка!');
+            }
 
-        showToast(
-            e.sender_login ?? 'кто-то',
-            e.sender_id,
-            text,
-            e.conversation_id,
-            e.conversation_type ?? 'direct',
-            e.conversation_title ?? null,
-        );
-    });
+            toastedIds.add(e.id);
+
+            showToast(
+                e.sender_login ?? 'кто-то',
+                e.sender_id,
+                text,
+                e.conversation_id,
+                e.conversation_type ?? 'direct',
+                e.conversation_title ?? null,
+            );
+        })
+        .listen('.chat.message.edited', async (e) => {
+            if (e.encrypted_payload) {
+                await idbPatchMessageContent(e.id, e.conversation_id, e.encrypted_payload, e.edited_at).catch(() => {});
+            }
+        });
 });

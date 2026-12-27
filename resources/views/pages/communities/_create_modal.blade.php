@@ -178,12 +178,15 @@
 
                 <div class="cm-wiz-field">
                     <div class="cm-wiz-label">Лимит участников · <span id="cmWizLimitValue">50</span></div>
-                    <input id="cmWizLimitRange" class="cm-wiz-range" type="range" min="5" max="250" step="5" value="50">
+                    <input id="cmWizLimitRange" class="cm-wiz-range" type="range" min="0" max="6" step="1" value="1" data-values="5,50,100,500,1000,5000,">
                     <div class="cm-wiz-range-labels" aria-hidden="true">
                         <span>5</span>
                         <span>50</span>
                         <span>100</span>
-                        <span>250</span>
+                        <span>500</span>
+                        <span>1000</span>
+                        <span>5000</span>
+                        <span>Безлимит</span>
                     </div>
                     <div class="cm-wiz-hint">Маленькие сообщества безопаснее</div>
                 </div>

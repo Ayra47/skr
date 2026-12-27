@@ -13,7 +13,6 @@ import {
     updateChatHeaderStatus,
 } from "./ui";
 import { getPartnerPublicKey, updateKeyChangeWarn } from "./keys";
-import { getStoragePreference } from "./storage";
 import { renderFileBubble, renderPhotoBubble, type FilePayload } from "./file-display";
 import { renderLocationMapBubble, freezeSession } from "./location-map";
 import { clearLiveSession, stopSessionByUuid } from "./location";
@@ -79,6 +78,7 @@ interface MessagesResponse {
 interface SendResponse {
     success: boolean;
     id: number;
+    client_message_id?: string | null;
     created_at: string;
 }
 
@@ -102,6 +102,79 @@ interface ParticipantsResponse {
     participants: ChatParticipant[];
     friends: { id: number; login: string; avatar: string | null }[];
     invites: { id: number; type: string; url: string; expires_at: string | null; used_at: string | null }[];
+}
+
+function newClientMessageId(): string {
+    return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+async function messageWithLocalContent(msg: Message): Promise<Message> {
+    if (msg.type === "system" || msg.encrypted_payload) {
+        return msg;
+    }
+
+    try {
+        const local = await IDB.get<Message & { conversation_id: number }>("messages", msg.id);
+        if (local?.encrypted_payload) {
+            return { ...msg, encrypted_payload: local.encrypted_payload, content_available: true };
+        }
+    } catch {
+        // Missing IndexedDB content means the device was offline or has no local copy.
+    }
+
+    return msg;
+}
+
+async function persistLocalContent(msg: Message, conversationId: number): Promise<void> {
+    if (msg.type === "system" || !msg.encrypted_payload) {
+        return;
+    }
+
+    await IDB.putMessage({ ...msg, conversation_id: conversationId });
+}
+
+async function encryptedPayloadForMessage(
+    messageId: number,
+    encryptedPayload: string | null,
+): Promise<string | null> {
+    if (encryptedPayload) {
+        return encryptedPayload;
+    }
+
+    try {
+        const local = await IDB.get<Partial<Message>>("messages", messageId);
+
+        return local?.encrypted_payload ?? null;
+    } catch {
+        return null;
+    }
+}
+
+export async function persistLocalContentPatch(
+    messageId: number,
+    conversationId: number,
+    encryptedPayload: string,
+    editedAt: string | null = null,
+): Promise<void> {
+    if (!encryptedPayload) {
+        return;
+    }
+
+    let local: (Partial<Message> & { conversation_id?: number }) | null = null;
+    try {
+        local = await IDB.get<Partial<Message> & { conversation_id?: number }>("messages", messageId);
+    } catch {
+        local = null;
+    }
+
+    await IDB.put("messages", {
+        ...(local ?? {}),
+        id: messageId,
+        conversation_id: conversationId,
+        encrypted_payload: encryptedPayload,
+        content_available: true,
+        ...(editedAt ? { edited_at: editedAt } : {}),
+    });
 }
 
 export async function openConversation(
@@ -359,8 +432,6 @@ export async function loadMessages(before: number | null = null): Promise<void> 
         return;
     }
 
-    const storePref = getStoragePreference();
-
     if (!before) {
         document.getElementById("messagesArea")!.innerHTML = "";
         const notice = document.createElement("div");
@@ -373,16 +444,15 @@ export async function loadMessages(before: number | null = null): Promise<void> 
     }
 
     for (const msg of data.data) {
-        if (!state.oldestMessageId || msg.id < state.oldestMessageId) {
-            state.oldestMessageId = msg.id;
+        const localMsg = await messageWithLocalContent(msg);
+        if (!state.oldestMessageId || localMsg.id < state.oldestMessageId) {
+            state.oldestMessageId = localMsg.id;
         }
-        if (!state.newestMessageId || msg.id > state.newestMessageId) {
-            state.newestMessageId = msg.id;
+        if (!state.newestMessageId || localMsg.id > state.newestMessageId) {
+            state.newestMessageId = localMsg.id;
         }
-        await appendMessage(msg, before ? "prepend-before-sentinel" : "append", true);
-        if (storePref === "browser" || storePref === "device") {
-            await IDB.putMessage({ ...msg, conversation_id: state.currentConvId! });
-        }
+        await appendMessage(localMsg, before ? "prepend-before-sentinel" : "append", true);
+        await persistLocalContent(localMsg, state.currentConvId!);
     }
 
     if (before) {
@@ -402,7 +472,10 @@ export async function loadMessages(before: number | null = null): Promise<void> 
 async function encryptForCurrentConversation(plaintext: string): Promise<{
     body: Record<string, unknown>;
     localPayload: string;
+    clientMessageId: string;
 }> {
+    const clientMessageId = newClientMessageId();
+
     if (state.currentConversationType === "group") {
         if (!state.currentParticipants.length) {
             await loadConversationParticipants(state.currentConvId!);
@@ -422,8 +495,9 @@ async function encryptForCurrentConversation(plaintext: string): Promise<{
         }
 
         return {
-            body: { encrypted_payloads: encryptedPayloads },
+            body: { client_message_id: clientMessageId, encrypted_payloads: encryptedPayloads },
             localPayload: encryptedPayloads[AUTH_USER_ID],
+            clientMessageId,
         };
     }
 
@@ -433,8 +507,9 @@ async function encryptForCurrentConversation(plaintext: string): Promise<{
     const payload = JSON.stringify({ iv, ciphertext });
 
     return {
-        body: { encrypted_payload: payload },
+        body: { client_message_id: clientMessageId, encrypted_payload: payload },
         localPayload: payload,
+        clientMessageId,
     };
 }
 
@@ -456,20 +531,23 @@ export async function appendMessage(
     }
 
     const isOwn = msg.sender_id === AUTH_USER_ID;
-    let text = "…";
-    try {
-        const peerId = state.currentConversationType === "group"
-            ? (isOwn ? AUTH_USER_ID : msg.sender_id)
-            : (isOwn ? state.currentPartnerId! : msg.sender_id);
-        const partnerKey = await getPartnerPublicKey(peerId);
-        const aesKey = await Crypto.deriveAesKey(state.myPrivateKey!, partnerKey);
-        const payload = JSON.parse(msg.encrypted_payload) as {
-            iv: string;
-            ciphertext: string;
-        };
-        text = await Crypto.decrypt(aesKey, payload.iv, payload.ciphertext);
-    } catch {
-        text = "[не удалось расшифровать — ключ изменился]";
+    const contentAvailable = !!msg.encrypted_payload;
+    let text = "[содержимое недоступно на этом устройстве]";
+    if (contentAvailable) {
+        try {
+            const peerId = state.currentConversationType === "group"
+                ? (isOwn ? AUTH_USER_ID : msg.sender_id)
+                : (isOwn ? state.currentPartnerId! : msg.sender_id);
+            const partnerKey = await getPartnerPublicKey(peerId);
+            const aesKey = await Crypto.deriveAesKey(state.myPrivateKey!, partnerKey);
+            const payload = JSON.parse(msg.encrypted_payload!) as {
+                iv: string;
+                ciphertext: string;
+            };
+            text = await Crypto.decrypt(aesKey, payload.iv, payload.ciphertext);
+        } catch {
+            text = "[не удалось расшифровать — ключ изменился]";
+        }
     }
 
     let parsedFile: FileMessageContent | null = null;
@@ -498,13 +576,15 @@ export async function appendMessage(
         // plain text message
     }
 
-    const msgType = parsedLocationLive ? "location_live"
+    const msgType = !contentAvailable ? "unavailable"
+        : parsedLocationLive ? "location_live"
         : parsedLocation ? "location"
         : parsedPhoto ? "photo"
         : parsedFile ? "file"
         : "text";
 
-    const snippet = msgType === "file" ? "📎 " + (parsedFile?.file?.name ?? "Файл")
+    const snippet = msgType === "unavailable" ? "содержимое недоступно"
+        : msgType === "file" ? "📎 " + (parsedFile?.file?.name ?? "Файл")
         : msgType === "photo" ? "🖼 Фото"
         : msgType === "location" || msgType === "location_live" ? "📍 Геолокация"
         : text.slice(0, 80);
@@ -517,11 +597,14 @@ export async function appendMessage(
                 ? createPhotoBubble(msg.id, isOwn, parsedPhoto, msg.created_at, msg.delivered_at, msg.read_at)
                 : parsedFile
                     ? createFileBubble(msg.id, isOwn, parsedFile, msg.created_at, msg.delivered_at, msg.read_at)
-                    : createBubble(msg.id, isOwn, text, msg.created_at, msg.delivered_at, msg.read_at, msg.encrypted_payload, msg.edited_at ?? null, parsedReplyTo, parsedForwardedFrom);
+                    : createBubble(msg.id, isOwn, text, msg.created_at, msg.delivered_at, msg.read_at, msg.encrypted_payload ?? "", msg.edited_at ?? null, parsedReplyTo, parsedForwardedFrom);
 
     bubble.dataset.type = msgType;
     bubble.dataset.senderId = String(msg.sender_id);
-    bubble.dataset.encryptedPayload = msg.encrypted_payload;
+    bubble.dataset.contentAvailable = contentAvailable ? "1" : "0";
+    if (msg.encrypted_payload) {
+        bubble.dataset.encryptedPayload = msg.encrypted_payload;
+    }
     decorateGroupIncomingBubble(bubble, msg.sender_id);
     bindContextMenu(bubble, msg.id, isOwn, msg.created_at, msgType, snippet);
 
@@ -727,15 +810,13 @@ export async function loadMessagesAround(targetId: number): Promise<void> {
     }
 
     state.oldestMessageId = null;
-    const storePref = getStoragePreference();
     for (const msg of data.data) {
-        if (!state.oldestMessageId || msg.id < state.oldestMessageId) {
-            state.oldestMessageId = msg.id;
+        const localMsg = await messageWithLocalContent(msg);
+        if (!state.oldestMessageId || localMsg.id < state.oldestMessageId) {
+            state.oldestMessageId = localMsg.id;
         }
-        await appendMessage(msg, "append", true);
-        if (storePref === "browser" || storePref === "device") {
-            await IDB.putMessage({ ...msg, conversation_id: state.currentConvId! });
-        }
+        await appendMessage(localMsg, "append", true);
+        await persistLocalContent(localMsg, state.currentConvId!);
     }
 
     // scroll target into view immediately (caller will smooth-scroll after highlights)
@@ -791,15 +872,13 @@ export async function loadMessagesAfter(afterId: number): Promise<void> {
     const data = await fetchJson<MessagesResponse>(url);
     if (!data.success) { return; }
 
-    const storePref = getStoragePreference();
     for (const msg of data.data) {
-        if (!state.newestMessageId || msg.id > state.newestMessageId) {
-            state.newestMessageId = msg.id;
+        const localMsg = await messageWithLocalContent(msg);
+        if (!state.newestMessageId || localMsg.id > state.newestMessageId) {
+            state.newestMessageId = localMsg.id;
         }
-        await appendMessage(msg, "append", true);
-        if (storePref === "browser" || storePref === "device") {
-            await IDB.putMessage({ ...msg, conversation_id: state.currentConvId! });
-        }
+        await appendMessage(localMsg, "append", true);
+        await persistLocalContent(localMsg, state.currentConvId!);
     }
 
     if (data.has_more_after && data.data.length > 0) {
@@ -1053,17 +1132,22 @@ export async function sendLocationMessage(lat: number, lng: number, accuracy: nu
     if (!state.currentConvId) { return; }
 
     const content: LocationMessageContent = { type: "location", lat, lng, accuracy };
-    const { body, localPayload } = await encryptForCurrentConversation(JSON.stringify(content));
+    const { body, localPayload, clientMessageId } = await encryptForCurrentConversation(JSON.stringify(content));
 
     const data = await post<SendResponse>(`/chat/${state.currentConvId}/messages`, body);
     if (data.success) {
-        const msg: Message = { id: data.id, sender_id: AUTH_USER_ID, encrypted_payload: localPayload, created_at: data.created_at, delivered_at: null, read_at: null };
+        const msg: Message = {
+            id: data.id,
+            sender_id: AUTH_USER_ID,
+            client_message_id: data.client_message_id ?? clientMessageId,
+            encrypted_payload: localPayload,
+            created_at: data.created_at,
+            delivered_at: null,
+            read_at: null,
+        };
         await appendMessage(msg, "append");
         document.getElementById("messagesArea")!.scrollTop = document.getElementById("messagesArea")!.scrollHeight;
-        const storePref = getStoragePreference();
-        if (storePref === "browser" || storePref === "device") {
-            await IDB.putMessage({ ...msg, conversation_id: state.currentConvId! });
-        }
+        await persistLocalContent(msg, state.currentConvId!);
     }
 }
 
@@ -1074,17 +1158,22 @@ export async function sendLiveLocationMessage(
     if (!state.currentConvId || state.currentConversationType === "group") { return; }
 
     const content: LocationLiveMessageContent = { type: "location_live", session_id: sessionId, lat, lng, accuracy, duration_minutes: durationMinutes, expires_at: expiresAt };
-    const { body, localPayload } = await encryptForCurrentConversation(JSON.stringify(content));
+    const { body, localPayload, clientMessageId } = await encryptForCurrentConversation(JSON.stringify(content));
 
     const data = await post<SendResponse>(`/chat/${state.currentConvId}/messages`, body);
     if (data.success) {
-        const msg: Message = { id: data.id, sender_id: AUTH_USER_ID, encrypted_payload: localPayload, created_at: data.created_at, delivered_at: null, read_at: null };
+        const msg: Message = {
+            id: data.id,
+            sender_id: AUTH_USER_ID,
+            client_message_id: data.client_message_id ?? clientMessageId,
+            encrypted_payload: localPayload,
+            created_at: data.created_at,
+            delivered_at: null,
+            read_at: null,
+        };
         await appendMessage(msg, "append");
         document.getElementById("messagesArea")!.scrollTop = document.getElementById("messagesArea")!.scrollHeight;
-        const storePref = getStoragePreference();
-        if (storePref === "browser" || storePref === "device") {
-            await IDB.putMessage({ ...msg, conversation_id: state.currentConvId! });
-        }
+        await persistLocalContent(msg, state.currentConvId!);
     }
 }
 
@@ -1138,19 +1227,24 @@ export async function sendPhotoMessage(
     };
     if (caption) { photoContent.text = caption; }
 
-    const { body, localPayload } = await encryptForCurrentConversation(JSON.stringify(photoContent));
+    const { body, localPayload, clientMessageId } = await encryptForCurrentConversation(JSON.stringify(photoContent));
 
     const data = await post<SendResponse>(`/chat/${state.currentConvId}/messages`, body);
     if (data.success) {
-        const msg: Message = { id: data.id, sender_id: AUTH_USER_ID, encrypted_payload: localPayload, created_at: data.created_at, delivered_at: null, read_at: null };
+        const msg: Message = {
+            id: data.id,
+            sender_id: AUTH_USER_ID,
+            client_message_id: data.client_message_id ?? clientMessageId,
+            encrypted_payload: localPayload,
+            created_at: data.created_at,
+            delivered_at: null,
+            read_at: null,
+        };
         await appendMessage(msg, "append");
         const area = document.getElementById("messagesArea")!;
         area.scrollTop = area.scrollHeight;
 
-        const storePref = getStoragePreference();
-        if (storePref === "browser" || storePref === "device") {
-            await IDB.putMessage({ ...msg, conversation_id: state.currentConvId! });
-        }
+        await persistLocalContent(msg, state.currentConvId!);
     }
 }
 
@@ -1186,7 +1280,7 @@ export async function sendFileMessage(
         fileContent.text = caption;
     }
 
-    const { body, localPayload } = await encryptForCurrentConversation(JSON.stringify(fileContent));
+    const { body, localPayload, clientMessageId } = await encryptForCurrentConversation(JSON.stringify(fileContent));
 
     const data = await post<SendResponse>(`/chat/${state.currentConvId}/messages`, body);
 
@@ -1194,6 +1288,7 @@ export async function sendFileMessage(
         const msg: Message = {
             id: data.id,
             sender_id: AUTH_USER_ID,
+            client_message_id: data.client_message_id ?? clientMessageId,
             encrypted_payload: localPayload,
             created_at: data.created_at,
             delivered_at: null,
@@ -1203,10 +1298,7 @@ export async function sendFileMessage(
         const area = document.getElementById("messagesArea")!;
         area.scrollTop = area.scrollHeight;
 
-        const storePref = getStoragePreference();
-        if (storePref === "browser" || storePref === "device") {
-            await IDB.putMessage({ ...msg, conversation_id: state.currentConvId! });
-        }
+        await persistLocalContent(msg, state.currentConvId!);
     }
 }
 
@@ -1264,7 +1356,7 @@ export async function sendMessage(): Promise<void> {
             ? JSON.stringify({ type: "text", text, reply_to: { id: currentReply.msgId, snippet: currentReply.snippet, sender_alias: currentReply.senderAlias } })
             : text;
 
-        const { body, localPayload } = await encryptForCurrentConversation(plaintext);
+        const { body, localPayload, clientMessageId } = await encryptForCurrentConversation(plaintext);
         if (currentReply) { body.reply_to_id = currentReply.msgId; }
 
         const data = await post<SendResponse>(`/chat/${state.currentConvId}/messages`, body);
@@ -1273,6 +1365,7 @@ export async function sendMessage(): Promise<void> {
             const msg: Message = {
                 id: data.id,
                 sender_id: AUTH_USER_ID,
+                client_message_id: data.client_message_id ?? clientMessageId,
                 encrypted_payload: localPayload,
                 created_at: data.created_at,
                 delivered_at: null,
@@ -1284,10 +1377,7 @@ export async function sendMessage(): Promise<void> {
             const area = document.getElementById("messagesArea")!;
             area.scrollTop = area.scrollHeight;
 
-            const storePref = getStoragePreference();
-            if (storePref === "browser" || storePref === "device") {
-                await IDB.putMessage({ ...msg, conversation_id: state.currentConvId! });
-            }
+            await persistLocalContent(msg, state.currentConvId!);
         }
     } catch (e) {
         showNotification("ошибка отправки: " + (e as Error).message);
@@ -1560,24 +1650,26 @@ function clearPinBar(): void {
 async function loadPinBar(): Promise<void> {
     if (!state.currentConvId || !state.myPrivateKey) { return; }
 
-    const data = await fetchJson<{ success: boolean; data: Array<{ message_id: number; encrypted_payload: string }> }>(
+    const data = await fetchJson<{ success: boolean; data: Array<{ message_id: number; encrypted_payload: string | null }> }>(
         `/chat/${state.currentConvId}/pins`,
     );
     if (!data.success) { return; }
 
     for (const pin of data.data) {
         pinnedMsgIds.add(pin.message_id);
-        const snippet = await decryptPinSnippet(pin.encrypted_payload);
+        const encryptedPayload = await encryptedPayloadForMessage(pin.message_id, pin.encrypted_payload);
+        const snippet = await decryptPinSnippet(encryptedPayload);
         pinBarPins.push({ msgId: pin.message_id, snippet });
     }
     renderPinBar();
 }
 
-async function addPinToBar(msgId: number, encryptedPayload: string): Promise<void> {
+async function addPinToBar(msgId: number, encryptedPayload: string | null): Promise<void> {
     if (!state.myPrivateKey) { return; }
     if (pinBarPins.some((p) => p.msgId === msgId)) { return; }
 
-    const snippet = await decryptPinSnippet(encryptedPayload);
+    const localEncryptedPayload = await encryptedPayloadForMessage(msgId, encryptedPayload);
+    const snippet = await decryptPinSnippet(localEncryptedPayload);
     pinBarPins.push({ msgId, snippet });
     renderPinBar();
 }
@@ -1640,9 +1732,9 @@ function renderPinBar(): void {
     };
 }
 
-async function decryptPinSnippet(encryptedPayload: string): Promise<string> {
-    let snippet = "сообщение";
-    if (!state.myPrivateKey) { return snippet; }
+async function decryptPinSnippet(encryptedPayload: string | null): Promise<string> {
+    let snippet = "содержимое недоступно";
+    if (!encryptedPayload || !state.myPrivateKey) { return snippet; }
     try {
         const text = await decryptCurrentPayload(encryptedPayload);
         try {
@@ -1671,7 +1763,7 @@ async function togglePin(msgId: number): Promise<void> {
     }
 }
 
-export async function applyPinUpdate(msgId: number, convId: number, encryptedPayload: string, pinned: boolean): Promise<void> {
+export async function applyPinUpdate(msgId: number, convId: number, encryptedPayload: string | null, pinned: boolean): Promise<void> {
     if (convId !== state.currentConvId) { return; }
     if (pinned) {
         pinnedMsgIds.add(msgId);
@@ -1742,7 +1834,12 @@ function startInlineEdit(bubble: HTMLElement, msgId: number): void {
             );
 
             if (result.success) {
+                try {
+                    await persistLocalContentPatch(msgId, state.currentConvId!, localPayload, result.edited_at);
+                } catch { }
+
                 bubble.dataset.encryptedPayload = localPayload;
+                bubble.dataset.contentAvailable = "1";
                 const newTextDiv = document.createElement("div");
                 newTextDiv.className = "bubble-text";
                 newTextDiv.textContent = newText;
@@ -2226,6 +2323,7 @@ function showForwardModal(
                     const content = JSON.stringify({ type: "text", text, forwarded_from: alias });
                     const { iv, ciphertext } = await Crypto.encrypt(encryptKey, content);
                     await post(`/chat/${convId}/messages`, {
+                        client_message_id: newClientMessageId(),
                         encrypted_payload: JSON.stringify({ iv, ciphertext }),
                     });
                 }

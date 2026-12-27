@@ -12,8 +12,10 @@ use App\Http\Controllers\Community\CommunityDirectInviteController;
 use App\Http\Controllers\Community\CommunityInviteController;
 use App\Http\Controllers\Community\CommunityJoinController;
 use App\Http\Controllers\Community\CommunityKeyDeliveryController;
+use App\Http\Controllers\Community\CommunityMemberRoleController;
 use App\Http\Controllers\Community\CommunityPostController;
 use App\Http\Controllers\Community\CommunityReadStateController;
+use App\Http\Controllers\Community\CommunitySettingsController;
 use App\Http\Controllers\Community\CommunityTopicController;
 use App\Http\Controllers\FeedController;
 use App\Http\Controllers\FriendsController;
@@ -42,8 +44,11 @@ Route::get('/settings/email/detach/confirm', [SettingsController::class, 'confir
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
-    Route::post('/login', [LoginController::class, 'login']);
-    Route::post('/login/backup', [LoginController::class, 'loginWithBackupCode'])->name('login.backup');
+    Route::post('/login', [LoginController::class, 'login'])
+        ->middleware('throttle:password-login');
+    Route::post('/login/backup', [LoginController::class, 'loginWithBackupCode'])
+        ->middleware('throttle:backup-login')
+        ->name('login.backup');
     Route::get('/register', [RegisterController::class, 'showRegistrationForm'])->name('register');
     Route::post('/register', [RegisterController::class, 'register']);
 
@@ -59,7 +64,9 @@ Route::get('/2fa', [TwoFactorController::class, 'show'])->name('2fa.show');
 Route::post('/2fa', [TwoFactorController::class, 'verify'])->name('2fa.verify');
 Route::post('/2fa/resend', [TwoFactorController::class, 'resend'])->name('2fa.resend');
 
-Route::get('/friends/join/{code}', [FriendsController::class, 'joinByCode'])->name('friends.join');
+Route::get('/friends/join/{code}', [FriendsController::class, 'joinByCode'])
+    ->middleware(['auth', 'throttle:friend-code-send'])
+    ->name('friends.join');
 
 Route::middleware('auth')->group(function () {
     Route::get('/communities', [CommunitiesController::class, 'index'])->name('communities.index');
@@ -83,12 +90,22 @@ Route::middleware('auth')->group(function () {
     Route::post('/communities/join-requests/{joinRequest}/approve', [CommunityJoinController::class, 'approveJoinRequest'])->name('communities.join-requests.approve');
     Route::post('/communities/join-requests/{joinRequest}/reject', [CommunityJoinController::class, 'rejectJoinRequest'])->name('communities.join-requests.reject');
 
+    Route::patch('/communities/{community}/settings', [CommunitySettingsController::class, 'update'])->name('communities.settings.update');
+    Route::post('/communities/{community}/members/{member}/admin', [CommunityMemberRoleController::class, 'promote'])->name('communities.members.promote');
+    Route::delete('/communities/{community}/members/{member}/admin', [CommunityMemberRoleController::class, 'demote'])->name('communities.members.demote');
+
     Route::post('/communities/{community}/topics', [CommunityTopicController::class, 'store'])->name('communities.topics.store');
     Route::patch('/communities/topics/{topic}/archive', [CommunityTopicController::class, 'archive'])->name('communities.topics.archive');
 
     Route::post('/communities/{community}/topics/{topic}/posts', [CommunityPostController::class, 'store'])
         ->scopeBindings()
         ->name('communities.topics.posts.store');
+    Route::get('/communities/posts/{post}/attachments/{file}', [CommunityPostController::class, 'attachment'])
+        ->name('communities.posts.attachments.show');
+    Route::post('/communities/posts/{post}/poll/vote', [CommunityPostController::class, 'votePoll'])
+        ->name('communities.posts.poll.vote');
+    Route::delete('/communities/posts/{post}/poll/vote', [CommunityPostController::class, 'cancelPollVote'])
+        ->name('communities.posts.poll.vote.cancel');
 
     Route::post('/communities/members/{member}/keys', [CommunityKeyDeliveryController::class, 'store'])->name('communities.members.keys.store');
 
@@ -122,9 +139,9 @@ Route::middleware('auth')->group(function () {
 
     // Friends routes
     Route::get('/friends', [FriendsController::class, 'index'])->name('friends.index');
-    Route::post('/friends/code', [FriendsController::class, 'createCode'])->name('friends.code');
-    Route::post('/friends/search', [FriendsController::class, 'searchByCode'])->name('friends.search');
-    Route::post('/friends/request', [FriendsController::class, 'sendRequest'])->name('friends.request');
+    Route::post('/friends/code', [FriendsController::class, 'createCode'])->middleware('throttle:friend-code-create')->name('friends.code');
+    Route::post('/friends/search', [FriendsController::class, 'searchByCode'])->middleware('throttle:friend-code-lookup')->name('friends.search');
+    Route::post('/friends/request', [FriendsController::class, 'sendRequest'])->middleware('throttle:friend-code-send')->name('friends.request');
     Route::post('/friends/request/accept', [FriendsController::class, 'acceptRequest'])->name('friends.request.accept');
     Route::post('/friends/request/decline', [FriendsController::class, 'declineRequest'])->name('friends.request.decline');
     Route::post('/friends/remove', [FriendsController::class, 'removeFriend'])->name('friends.remove');

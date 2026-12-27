@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\FriendRequestAcceptedEvent;
 use App\Models\Friend;
 use App\Models\FriendCode;
 use App\Models\FriendRequest;
@@ -67,37 +66,22 @@ class FriendsController extends Controller
         ]);
 
         $code = FriendCode::where('code', $request->code)
-            ->active()
             ->with('user')
             ->first();
 
-        if (! $code) {
+        if (! $code || ! $code->isActive()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Код не найден или истёк',
+                'message' => $this->friendCodeUnavailableMessage($code),
             ]);
         }
 
         $user = Auth::user();
 
-        // Check if already friends
-        if ($user->isFriendWith($code->user_id)) {
+        if ($message = $this->friendCodeTargetError($user, $code)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Вы уже друзья с этим пользователем',
-            ]);
-        }
-
-        // Check if already sent request
-        $existingRequest = FriendRequest::where('sender_id', $user->id)
-            ->where('receiver_id', $code->user_id)
-            ->where('status', 'pending')
-            ->first();
-
-        if ($existingRequest) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Вы уже отправили запрос этому пользователю',
+                'message' => $message,
             ]);
         }
 
@@ -106,6 +90,8 @@ class FriendsController extends Controller
             'user' => [
                 'id' => $code->user->id,
                 'login' => $code->user->login,
+                'pseudonym' => $code->user->pseudonym,
+                'feed_name' => $code->user->feedName(),
             ],
         ]);
     }
@@ -116,52 +102,16 @@ class FriendsController extends Controller
             'code' => 'required|string|size:10',
         ]);
 
-        $user = Auth::user();
+        $result = $this->createFriendRequestFromCode(Auth::user(), $request->code);
 
-        $code = FriendCode::where('code', $request->code)
-            ->active()
-            ->first();
-
-        if (! $code) {
+        if (! $result['success']) {
             return response()->json([
                 'success' => false,
-                'message' => 'Код не найден или истёк',
+                'message' => $result['message'],
             ]);
         }
 
-        // Check if already friends
-        if ($user->isFriendWith($code->user_id)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Вы уже друзья с этим пользователем',
-            ]);
-        }
-
-        // Check if already sent request
-        $existingRequest = FriendRequest::where('sender_id', $user->id)
-            ->where('receiver_id', $code->user_id)
-            ->where('status', 'pending')
-            ->first();
-
-        if ($existingRequest) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Вы уже отправили запрос этому пользователю',
-            ]);
-        }
-
-        // Block the code after first use
-        $code->update(['is_blocked' => true]);
-
-        // Create friend request
-        $friendRequest = FriendRequest::create([
-            'sender_id' => $user->id,
-            'receiver_id' => $code->user_id,
-            'friend_code_id' => $code->id,
-            'status' => 'pending',
-        ]);
-
-        $code->user->notify(new FriendRequestNotification($user, $friendRequest));
+        $result['recipient']->notify(new FriendRequestNotification(Auth::user(), $result['friendRequest']));
 
         return response()->json([
             'success' => true,
@@ -171,45 +121,13 @@ class FriendsController extends Controller
 
     public function joinByCode(string $code): RedirectResponse
     {
-        if (! Auth::check()) {
-            return redirect('/');
+        $result = $this->createFriendRequestFromCode(Auth::user(), $code);
+
+        if (! $result['success']) {
+            return redirect()->route('friends.index')->with('join_error', $result['message']);
         }
 
-        $user = Auth::user();
-
-        $friendCode = FriendCode::where('code', $code)->active()->first();
-
-        if (! $friendCode) {
-            return redirect()->route('friends.index')->with('join_error', 'Код не найден или уже истёк.');
-        }
-
-        if ($friendCode->user_id === $user->id) {
-            return redirect()->route('friends.index')->with('join_error', 'Нельзя добавить самого себя.');
-        }
-
-        if ($user->isFriendWith($friendCode->user_id)) {
-            return redirect()->route('friends.index')->with('join_error', 'Вы уже друзья с этим пользователем.');
-        }
-
-        $alreadySent = FriendRequest::where('sender_id', $user->id)
-            ->where('receiver_id', $friendCode->user_id)
-            ->where('status', 'pending')
-            ->exists();
-
-        if ($alreadySent) {
-            return redirect()->route('friends.index')->with('join_error', 'Вы уже отправили запрос этому пользователю.');
-        }
-
-        $friendCode->update(['is_blocked' => true]);
-
-        $friendRequest = FriendRequest::create([
-            'sender_id' => $user->id,
-            'receiver_id' => $friendCode->user_id,
-            'friend_code_id' => $friendCode->id,
-            'status' => 'pending',
-        ]);
-
-        $friendCode->user->notify(new FriendRequestNotification($user, $friendRequest));
+        $result['recipient']->notify(new FriendRequestNotification(Auth::user(), $result['friendRequest']));
 
         return redirect()->route('friends.index')->with('join_success', 'Запрос в друзья отправлен.');
     }
@@ -261,12 +179,7 @@ class FriendsController extends Controller
             // Send notification and broadcast event to sender
             $sender = User::find($friendRequest->sender_id);
             if ($sender) {
-                $sender->notify(new FriendRequestAccepted($user));
-                broadcast(new FriendRequestAcceptedEvent(
-                    $sender->id,
-                    $user->id,
-                    $user->login
-                ));
+                $sender->notify(new FriendRequestAccepted($user, $sender->id));
             }
 
             return response()->json([
@@ -304,12 +217,6 @@ class FriendsController extends Controller
         }
 
         $friendRequest->update(['status' => 'declined']);
-
-        // Unblock the code so it can be used again
-        if ($friendRequest->friend_code_id) {
-            FriendCode::where('id', $friendRequest->friend_code_id)
-                ->update(['is_blocked' => false]);
-        }
 
         return response()->json([
             'success' => true,
@@ -365,5 +272,95 @@ class FriendsController extends Controller
     public function syncTime(): Response
     {
         return response()->noContent();
+    }
+
+    /**
+     * @return array{success: bool, message: string, recipient?: User, friendRequest?: FriendRequest}
+     */
+    private function createFriendRequestFromCode(User $user, string $code): array
+    {
+        return DB::transaction(function () use ($user, $code): array {
+            $friendCode = FriendCode::where('code', $code)
+                ->with('user')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $friendCode || ! $friendCode->isActive()) {
+                return [
+                    'success' => false,
+                    'message' => $this->friendCodeUnavailableMessage($friendCode),
+                ];
+            }
+
+            if ($message = $this->friendCodeTargetError($user, $friendCode)) {
+                return [
+                    'success' => false,
+                    'message' => $message,
+                ];
+            }
+
+            $friendCode->update([
+                'is_blocked' => true,
+                'is_used' => true,
+                'used_at' => now(),
+            ]);
+
+            $friendRequest = FriendRequest::create([
+                'sender_id' => $user->id,
+                'receiver_id' => $friendCode->user_id,
+                'friend_code_id' => $friendCode->id,
+                'status' => 'pending',
+            ]);
+
+            return [
+                'success' => true,
+                'message' => 'Запрос в друзья отправлен',
+                'recipient' => $friendCode->user,
+                'friendRequest' => $friendRequest,
+            ];
+        });
+    }
+
+    private function friendCodeUnavailableMessage(?FriendCode $friendCode): string
+    {
+        if (! $friendCode) {
+            return 'Код не найден.';
+        }
+
+        if ($friendCode->is_used) {
+            return 'Код уже использован.';
+        }
+
+        if ($friendCode->is_blocked) {
+            return 'Код уже недействителен.';
+        }
+
+        if ($friendCode->isExpired()) {
+            return 'Срок действия кода истёк.';
+        }
+
+        return 'Код не найден.';
+    }
+
+    private function friendCodeTargetError(User $user, FriendCode $friendCode): ?string
+    {
+        if ($friendCode->user_id === $user->id) {
+            return 'Нельзя добавить самого себя.';
+        }
+
+        if ($user->isFriendWith($friendCode->user_id)) {
+            return 'Вы уже друзья с этим пользователем';
+        }
+
+        $alreadySent = FriendRequest::where('sender_id', $user->id)
+            ->where('receiver_id', $friendCode->user_id)
+            ->where('status', 'pending')
+            ->exists();
+
+        if ($alreadySent) {
+            return 'Вы уже отправили запрос этому пользователю';
+        }
+
+        return null;
     }
 }

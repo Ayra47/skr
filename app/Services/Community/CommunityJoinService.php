@@ -14,7 +14,6 @@ use App\Models\CommunityUserState;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
-use RuntimeException;
 
 final class CommunityJoinService
 {
@@ -47,7 +46,7 @@ final class CommunityJoinService
             $invite = CommunityInvite::where('code', $code)->lockForUpdate()->firstOrFail();
 
             if (! $invite->isUsable()) {
-                throw new RuntimeException('Invite code is no longer valid.');
+                throw new InvalidArgumentException('Invite code is no longer valid.');
             }
 
             $community = Community::where('id', $communityId)->lockForUpdate()->firstOrFail();
@@ -71,6 +70,10 @@ final class CommunityJoinService
     {
         if ($community->join_mode !== Community::JOIN_REQUEST) {
             throw new InvalidArgumentException('Community does not accept join requests.');
+        }
+
+        if ($community->hasReachedMemberLimit()) {
+            throw new InvalidArgumentException('Community has reached its member limit.');
         }
 
         $existingPending = CommunityJoinRequest::where('community_id', $community->id)
@@ -157,25 +160,31 @@ final class CommunityJoinService
             throw new InvalidArgumentException('User is already an active member of this community.');
         }
 
-        if ($community->member_limit !== null) {
-            $current = Community::where('id', $community->id)->lockForUpdate()->value('member_count');
-            if ($current >= $community->member_limit) {
-                throw new RuntimeException('Community has reached its member limit.');
+        $lockedCommunity = Community::whereKey($community->id)->lockForUpdate()->firstOrFail();
+
+        if ($lockedCommunity->member_limit !== null) {
+            $activeMemberCount = CommunityMember::query()
+                ->where('community_id', $lockedCommunity->id)
+                ->where('status', CommunityMember::STATUS_ACTIVE)
+                ->count();
+
+            if ($activeMemberCount >= $lockedCommunity->member_limit) {
+                throw new InvalidArgumentException('Community has reached its member limit.');
             }
         }
 
         $member = CommunityMember::create([
-            'community_id' => $community->id,
+            'community_id' => $lockedCommunity->id,
             'user_id' => $user->id,
             'role' => CommunityMember::ROLE_MEMBER,
             'status' => CommunityMember::STATUS_ACTIVE,
             'joined_at' => now(),
         ]);
 
-        $community->increment('member_count');
+        $lockedCommunity->increment('member_count');
 
         CommunityUserState::firstOrCreate(
-            ['community_id' => $community->id, 'user_id' => $user->id],
+            ['community_id' => $lockedCommunity->id, 'user_id' => $user->id],
             [
                 'notifications_enabled' => true,
                 'muted' => false,
@@ -185,7 +194,7 @@ final class CommunityJoinService
             ],
         );
 
-        $this->audit->log($community, $user, CommunityAuditLog::ACTION_MEMBER_JOINED);
+        $this->audit->log($lockedCommunity, $user, CommunityAuditLog::ACTION_MEMBER_JOINED);
 
         return $member;
     }

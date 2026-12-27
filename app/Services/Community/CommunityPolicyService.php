@@ -102,6 +102,52 @@ final class CommunityPolicyService
         return $this->roleAtLeast($membership, CommunityMember::ROLE_MODERATOR);
     }
 
+    public function canManageSettings(User $user, Community $community): bool
+    {
+        $membership = $this->getMembership($user, $community);
+
+        return $this->isActiveOwnerOrAdmin($membership);
+    }
+
+    public function canPromoteToAdmin(User $actor, CommunityMember $target): bool
+    {
+        if ($target->status !== CommunityMember::STATUS_ACTIVE) {
+            return false;
+        }
+
+        if (! in_array($target->role, [
+            CommunityMember::ROLE_MEMBER,
+            CommunityMember::ROLE_MODERATOR,
+        ], true)) {
+            return false;
+        }
+
+        $membership = CommunityMember::query()
+            ->where('community_id', $target->community_id)
+            ->where('user_id', $actor->id)
+            ->first();
+
+        return $this->isActiveOwnerOrAdmin($membership);
+    }
+
+    public function canDemoteAdmin(User $actor, CommunityMember $target): bool
+    {
+        if ($target->status !== CommunityMember::STATUS_ACTIVE) {
+            return false;
+        }
+
+        if ($target->role !== CommunityMember::ROLE_ADMIN) {
+            return false;
+        }
+
+        $membership = CommunityMember::query()
+            ->where('community_id', $target->community_id)
+            ->where('user_id', $actor->id)
+            ->first();
+
+        return $this->isActiveOwnerOrAdmin($membership);
+    }
+
     /**
      * Public communities are visible to any authenticated user.
      * Private and hidden communities require active membership.
@@ -113,5 +159,17 @@ final class CommunityPolicyService
         }
 
         return $this->isActiveMember($user, $community);
+    }
+
+    private function isActiveOwnerOrAdmin(?CommunityMember $membership): bool
+    {
+        if ($membership === null || $membership->status !== CommunityMember::STATUS_ACTIVE) {
+            return false;
+        }
+
+        return in_array($membership->role, [
+            CommunityMember::ROLE_OWNER,
+            CommunityMember::ROLE_ADMIN,
+        ], true);
     }
 }

@@ -25,6 +25,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="vapid-public-key" content="{{ config('app.vapid_public_key') }}">
     <title>skr — Настройки</title>
     @include('partials.accent-style')
     <script>
@@ -43,9 +44,7 @@
     </script>
     @vite(['resources/js/pages/settings.js'])
 </head>
-<body>
-    @include('components.nav')
-
+<body class="settings-page">
     {{-- Confirm modal --}}
     <div class="s-modal-backdrop" id="confirmModal" style="display:none;" role="dialog" aria-modal="true">
         <div class="s-modal">
@@ -59,58 +58,120 @@
         </div>
     </div>
 
-    <div class="settings-root">
-        <div class="settings-glow"></div>
-
-        <div class="settings-inner">
-
-            {{-- flash messages from email verification redirect --}}
-            @if(session('success'))
-                <div class="flash-msg flash-success">{{ session('success') }}</div>
-            @endif
-            @if(session('error'))
-                <div class="flash-msg flash-error">{{ session('error') }}</div>
-            @endif
-
-            <header class="settings-header">
-                <div>
-                    <h1>Настройки</h1>
-                    <p class="settings-header-sub">Профиль, безопасность и предпочтения</p>
+    <div class="settings-root" id="root">
+        <div class="st-shell" id="settingsShell">
+            <aside class="st-sidebar">
+                <div class="sidebar-header">
+                    <a href="{{ route('feed.index') }}" class="brand-mark" aria-label="skr">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                    </a>
+                    <div class="brand-copy">
+                        <p class="brand-title">skr</p>
+                        <div class="brand-subtitle">настройки</div>
+                    </div>
                 </div>
-            </header>
 
-            <div class="settings-layout">
-                {{-- sidebar nav --}}
-                <nav class="settings-nav" id="settingsNav">
+                <nav class="st-nav settings-nav" id="settingsNav" aria-label="Разделы настроек">
+                    <div class="st-nav-group-label">аккаунт</div>
                     @foreach([
-                        ['profile',   'Профиль',           '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'],
-                        ['security',  'Безопасность',      '<path d="M12 3l8 3v6c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V6l8-3z"/>'],
-                        ['notif',     'Уведомления',       '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'],
-                        ['appearance','Внешний вид',       '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="6" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="18" cy="12" r="1"/><circle cx="9" cy="17" r="1"/>'],
-                        ['devices',   'Устройства',        '<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>'],
-                        ['sessions',  'Сессии · история',  '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'],
-                        ['premium',   'Премиум',           '<polygon points="12 2 15 9 22 9 17 14 19 21 12 17 5 21 7 14 2 9 9 9 12 2"/>'],
-                        ['logout',    'Выйти',             '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>'],
-                    ] as [$id, $label, $icon])
-                    <button class="settings-nav-btn {{ $id === 'profile' ? 'active' : '' }}{{ $id === 'logout' ? ' settings-nav-btn-danger' : '' }}" data-section="{{ $id }}">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{!! $icon !!}</svg>
-                        {{ $label }}
-                    </button>
+                        ['profile', 'Профиль', 'Имя, фото, псевдоним', '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'],
+                        ['security', 'Безопасность', 'Пароль, 2FA, ключи', '<path d="M12 3l8 3v6c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V6l8-3z"/>'],
+                        ['devices', 'Устройства', 'Сессии и авторизации', '<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>'],
+                        ['sessions', 'История', 'Входы и активность', '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'],
+                    ] as [$id, $label, $subtitle, $icon])
+                        <button class="st-nav-item settings-nav-btn {{ $id === 'profile' ? 'active is-active' : '' }}" type="button" data-section="{{ $id }}">
+                            <span class="st-nav-icon">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{!! $icon !!}</svg>
+                            </span>
+                            <span class="st-nav-copy">
+                                <span class="st-nav-label">{{ $label }}</span>
+                                <span class="st-nav-sub">{{ $subtitle }}</span>
+                            </span>
+                        </button>
                     @endforeach
+
+                    <div class="st-nav-group-label">интерфейс</div>
+                    @foreach([
+                        ['notif', 'Уведомления', 'Что и когда присылать', '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'],
+                        ['appearance', 'Внешний вид', 'Тема и цвет', '<path d="M2 13.5C2 17.09 4.91 20 8.5 20S15 17.09 15 13.5L8.5 5 2 13.5z"/><path d="M19 6c0 1.66-1.34 3-3 3s-3-1.34-3-3l3-4 3 4z"/>'],
+                        ['premium', 'Премиум', 'Расширенные функции', '<polygon points="12 2 15 9 22 9 17 14 19 21 12 17 5 21 7 14 2 9 9 9 12 2"/>'],
+                    ] as [$id, $label, $subtitle, $icon])
+                        <button class="st-nav-item settings-nav-btn" type="button" data-section="{{ $id }}">
+                            <span class="st-nav-icon">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">{!! $icon !!}</svg>
+                            </span>
+                            <span class="st-nav-copy">
+                                <span class="st-nav-label">{{ $label }}</span>
+                                <span class="st-nav-sub">{{ $subtitle }}</span>
+                            </span>
+                        </button>
+                    @endforeach
+
+                    <button class="st-nav-item settings-nav-btn settings-nav-btn-danger" type="button" data-section="logout">
+                        <span class="st-nav-icon st-nav-icon-danger">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+                        </span>
+                        <span class="st-nav-copy">
+                            <span class="st-nav-label">Выйти</span>
+                            <span class="st-nav-sub">Завершить сессию</span>
+                        </span>
+                    </button>
                 </nav>
 
-                {{-- sections --}}
-                <div class="settings-sections">
+                <div class="st-user-strip">
+                    <div class="st-user-avatar">
+                        @if($user->avatar)
+                            <img src="/storage/{{ $user->avatar }}" alt="">
+                        @else
+                            {{ mb_strtoupper(mb_substr($user->login, 0, 1)) }}
+                        @endif
+                    </div>
+                    <div class="st-user-copy">
+                        <div class="st-user-name">{{ $user->login }}</div>
+                        <div class="st-user-meta">{{ $user->pseudonym ?: 'без псевдонима' }}</div>
+                    </div>
+                    <form method="POST" action="{{ route('logout') }}">
+                        @csrf
+                        <button class="st-btn st-btn-ghost st-user-logout" type="submit" title="Выйти" aria-label="Выйти">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+                        </button>
+                    </form>
+                </div>
+
+                <x-app-sidebar-footer />
+            </aside>
+
+            <main class="st-main">
+                <div class="st-scroll" id="settingsScroll">
+                    <div class="st-content">
+                        {{-- flash messages from email verification redirect --}}
+                        @if(session('success'))
+                            <div class="flash-msg flash-success">{{ session('success') }}</div>
+                        @endif
+                        @if(session('error'))
+                            <div class="flash-msg flash-error">{{ session('error') }}</div>
+                        @endif
+
+                        <header class="st-section-hdr settings-header">
+                            <h1>Настройки</h1>
+                            <p>Профиль, безопасность и предпочтения аккаунта.</p>
+                        </header>
+
+                        {{-- sections --}}
+                        <div class="settings-sections">
 
                     {{-- ── PROFILE ── --}}
-                    <section class="settings-card" id="section-profile">
-                        <div class="card-head">
-                            <span class="card-icon">
+                    <section class="settings-card st-card" id="section-profile">
+                        <div class="card-head st-card-header">
+                            <span class="card-icon st-card-icon">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
                             </span>
-                            <h2>Профиль</h2>
+                            <div>
+                                <h2 class="st-card-title">Профиль</h2>
+                                <p class="card-sub st-card-sub">Фото, логин и контактные данные</p>
+                            </div>
                         </div>
-                        <p class="card-sub">Фото, логин и контактные данные</p>
+                        <div class="st-card-body">
 
                         {{-- avatar --}}
                         <div class="profile-top">
@@ -215,8 +276,8 @@
                                 <div class="s-row-label">Показывать общие чаты</div>
                                 <div class="s-row-sub">Отображать групповые чаты, в которых состоите вы оба</div>
                             </div>
-                            <button class="s-toggle" id="showSharedChatsToggle" aria-label="Показывать общие чаты">
-                                <span class="s-toggle-thumb"></span>
+                            <button class="s-toggle st-toggle" id="showSharedChatsToggle" aria-label="Показывать общие чаты">
+                                <span class="s-toggle-thumb st-toggle-knob"></span>
                             </button>
                         </div>
 
@@ -225,8 +286,8 @@
                                 <div class="s-row-label">Показывать общие группы <span class="soon-tag">в будущем</span></div>
                                 <div class="s-row-sub">Настройка уже сохранится, сами группы появятся позже</div>
                             </div>
-                            <button class="s-toggle" id="showSharedGroupsToggle" aria-label="Показывать общие группы">
-                                <span class="s-toggle-thumb"></span>
+                            <button class="s-toggle st-toggle" id="showSharedGroupsToggle" aria-label="Показывать общие группы">
+                                <span class="s-toggle-thumb st-toggle-knob"></span>
                             </button>
                         </div>
 
@@ -249,12 +310,13 @@
                                 </div>
                             </div>
                         @endforeach
+                        </div>
                     </section>
 
                     {{-- ── SECURITY ── --}}
-                    <section class="settings-card" id="section-security">
-                        <div class="card-head">
-                            <span class="card-icon">
+                    <section class="settings-card st-card" id="section-security">
+                        <div class="card-head st-card-header">
+                            <span class="card-icon st-card-icon">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V6l8-3z"/></svg>
                             </span>
                             <h2>Безопасность</h2>
@@ -308,11 +370,11 @@
                                     @endif
                                 </div>
                             </div>
-                            <button class="s-toggle {{ $user->two_factor_enabled ? 'active' : '' }}"
+                            <button class="s-toggle st-toggle {{ $user->two_factor_enabled ? 'active' : '' }}"
                                 id="twoFactorToggle"
                                 {{ ! $user->email || ! $user->email_verified_at ? 'disabled' : '' }}
                                 aria-label="2FA">
-                                <span class="s-toggle-thumb"></span>
+                                <span class="s-toggle-thumb st-toggle-knob"></span>
                             </button>
                         </div>
 
@@ -344,7 +406,6 @@
                             <div class="settings-row">
                                 <span>хранение:</span>
                                 <select id="storageSelect">
-                                    <option value="server">сервер (3 мес.)</option>
                                     <option value="browser">браузер</option>
                                     <option value="device">устройство</option>
                                 </select>
@@ -361,9 +422,9 @@
                     </section>
 
                     {{-- ── NOTIFICATIONS ── --}}
-                    <section class="settings-card" id="section-notif">
-                        <div class="card-head">
-                            <span class="card-icon">
+                    <section class="settings-card st-card" id="section-notif">
+                        <div class="card-head st-card-header">
+                            <span class="card-icon st-card-icon">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
                             </span>
                             <h2>Уведомления</h2>
@@ -376,8 +437,8 @@
                                 <div class="s-row-label">Push-уведомления</div>
                                 <div class="s-row-sub" id="notifPushSub">Уведомления браузера о новых сообщениях</div>
                             </div>
-                            <button class="s-toggle" id="notifPushToggle" aria-label="Push-уведомления">
-                                <span class="s-toggle-thumb"></span>
+                            <button class="s-toggle st-toggle" id="notifPushToggle" aria-label="Push-уведомления">
+                                <span class="s-toggle-thumb st-toggle-knob"></span>
                             </button>
                         </div>
                         <div class="s-sub-option" id="notifPushTextOption" style="display:none;">
@@ -404,10 +465,10 @@
                                     @endif
                                 </div>
                             </div>
-                            <button class="s-toggle" id="notifEmailToggle"
+                            <button class="s-toggle st-toggle" id="notifEmailToggle"
                                 {{ ! $user->email || ! $user->email_verified_at ? 'disabled' : '' }}
                                 aria-label="Email-уведомления">
-                                <span class="s-toggle-thumb"></span>
+                                <span class="s-toggle-thumb st-toggle-knob"></span>
                             </button>
                         </div>
                         <div class="s-sub-option" id="notifEmailTextOption" style="display:none;">
@@ -428,16 +489,16 @@
                                 <div class="s-row-label">Звук в приложении</div>
                                 <div class="s-row-sub">Тихий пинг при новом сообщении</div>
                             </div>
-                            <button class="s-toggle" id="notifSoundToggle" aria-label="Звук в приложении">
-                                <span class="s-toggle-thumb"></span>
+                            <button class="s-toggle st-toggle" id="notifSoundToggle" aria-label="Звук в приложении">
+                                <span class="s-toggle-thumb st-toggle-knob"></span>
                             </button>
                         </div>
                     </section>
 
                     {{-- ── APPEARANCE ── --}}
-                    <section class="settings-card" id="section-appearance">
-                        <div class="card-head">
-                            <span class="card-icon">
+                    <section class="settings-card st-card" id="section-appearance">
+                        <div class="card-head st-card-header">
+                            <span class="card-icon st-card-icon">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="6" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="18" cy="12" r="1"/><circle cx="9" cy="17" r="1"/></svg>
                             </span>
                             <h2>Внешний вид</h2>
@@ -490,9 +551,9 @@
                     </section>
 
                     {{-- ── DEVICES ── --}}
-                    <section class="settings-card" id="section-devices">
-                        <div class="card-head">
-                            <span class="card-icon">
+                    <section class="settings-card st-card" id="section-devices">
+                        <div class="card-head st-card-header">
+                            <span class="card-icon st-card-icon">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
                             </span>
                             <h2>Подключённые устройства</h2>
@@ -524,9 +585,9 @@
                     </section>
 
                     {{-- ── SESSIONS ── --}}
-                    <section class="settings-card" id="section-sessions">
-                        <div class="card-head">
-                            <span class="card-icon">
+                    <section class="settings-card st-card" id="section-sessions">
+                        <div class="card-head st-card-header">
+                            <span class="card-icon st-card-icon">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
                             </span>
                             <h2>Активные сессии и история</h2>
@@ -557,6 +618,12 @@
                                 @elseif($entry->event === 'login_fail')
                                     <span class="history-dot fail"></span>
                                     <span class="history-event">неуспешный вход</span>
+                                @elseif($entry->event === 'backup_login_success')
+                                    <span class="history-dot ok"></span>
+                                    <span class="history-event">успешный вход по резервному коду</span>
+                                @elseif($entry->event === 'backup_login_fail')
+                                    <span class="history-dot fail"></span>
+                                    <span class="history-event">неуспешный вход по резервному коду</span>
                                 @else
                                     <span class="history-dot key"></span>
                                     <span class="history-event">смена ключа</span>
@@ -570,9 +637,9 @@
                     </section>
 
                     {{-- ── PREMIUM (soon) ── --}}
-                    <section class="settings-card" id="section-premium">
-                        <div class="card-head">
-                            <span class="card-icon">
+                    <section class="settings-card st-card" id="section-premium">
+                        <div class="card-head st-card-header">
+                            <span class="card-icon st-card-icon">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15 9 22 9 17 14 19 21 12 17 5 21 7 14 2 9 9 9 12 2"/></svg>
                             </span>
                             <h2>Премиум</h2>
@@ -605,9 +672,9 @@
                     </section>
 
                     {{-- ── LOGOUT ── --}}
-                    <section class="settings-card" id="section-logout" style="border-color:rgba(220,60,60,.18);">
-                        <div class="card-head">
-                            <span class="card-icon" style="color:#e05555;">
+                    <section class="settings-card st-card" id="section-logout" style="border-color:rgba(220,60,60,.18);">
+                        <div class="card-head st-card-header">
+                            <span class="card-icon st-card-icon" style="color:#e05555;">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                             </span>
                             <h2 style="color:#e05555;">Выйти</h2>
@@ -622,9 +689,11 @@
                         </form>
                     </section>
 
-                </div>{{-- /settings-sections --}}
-            </div>{{-- /settings-layout --}}
-        </div>{{-- /settings-inner --}}
+                        </div>{{-- /settings-sections --}}
+                    </div>{{-- /st-content --}}
+                </div>{{-- /st-scroll --}}
+            </main>
+        </div>{{-- /st-shell --}}
     </div>{{-- /settings-root --}}
 
     <!-- PIN dialog -->

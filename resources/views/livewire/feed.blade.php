@@ -21,6 +21,40 @@
     };
 
     $userFeedName = $user->feedName();
+
+    $emptyStates = [
+        'friends' => [
+            'title'   => 'Начните ленту',
+            'body'    => 'Напишите первый пост или добавьте друзей, чтобы здесь появились их публикации.',
+            'actions' => [
+                ['href' => '#fd-composer', 'label' => 'Написать пост', 'variant' => 'primary', 'navigate' => false],
+                ['href' => route('friends.index'), 'label' => 'Добавить друзей', 'variant' => 'secondary', 'navigate' => true],
+            ],
+        ],
+        'all' => [
+            'title'   => 'Публичная лента пока пустая',
+            'body'    => 'Здесь появятся посты для всех. Можно опубликовать первый.',
+            'actions' => [
+                ['href' => '#fd-composer', 'label' => 'Создать пост', 'variant' => 'primary', 'navigate' => false],
+            ],
+        ],
+        'groups' => [
+            'title'   => 'В сообществах пока тихо',
+            'body'    => 'Посты сообществ появятся здесь, когда вы вступите в пространство или создадите свое.',
+            'actions' => [
+                ['href' => route('communities.index'), 'label' => 'К сообществам', 'variant' => 'primary', 'navigate' => true],
+            ],
+        ],
+        'mine' => [
+            'title'   => 'У вас еще нет постов',
+            'body'    => 'Первый пост появится в этом разделе сразу после публикации.',
+            'actions' => [
+                ['href' => '#fd-composer', 'label' => 'Опубликовать первый пост', 'variant' => 'primary', 'navigate' => false],
+            ],
+        ],
+    ];
+
+    $emptyState = $emptyStates[$tab] ?? $emptyStates['friends'];
 @endphp
 
 <div class="fd-content">
@@ -264,9 +298,20 @@
                 </div>
             @endif
         @empty
-            <div class="feed-empty">
-                <strong>Пока пусто</strong>
-                <span>Первый пост появится здесь.</span>
+            <div class="feed-empty" aria-labelledby="feed-empty-title" aria-describedby="feed-empty-body">
+                <strong id="feed-empty-title">{{ $emptyState['title'] }}</strong>
+                <p id="feed-empty-body">{{ $emptyState['body'] }}</p>
+                <div class="feed-empty-actions">
+                    @foreach($emptyState['actions'] as $action)
+                        <a
+                            href="{{ $action['href'] }}"
+                            class="feed-empty-action {{ $action['variant'] === 'primary' ? 'is-primary' : 'is-secondary' }}"
+                            @if($action['navigate']) wire:navigate @endif
+                        >
+                            {{ $action['label'] }}
+                        </a>
+                    @endforeach
+                </div>
             </div>
         @endforelse
     </div>

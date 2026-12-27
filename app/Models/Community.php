@@ -96,4 +96,15 @@ class Community extends Model
     {
         return $this->hasMany(CommunityAuditLog::class);
     }
+
+    public function hasReachedMemberLimit(): bool
+    {
+        if ($this->member_limit === null) {
+            return false;
+        }
+
+        return $this->members()
+            ->where('status', CommunityMember::STATUS_ACTIVE)
+            ->count() >= $this->member_limit;
+    }
 }

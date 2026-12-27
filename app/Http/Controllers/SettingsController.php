@@ -383,7 +383,7 @@ class SettingsController extends Controller
         ]);
 
         $user = auth()->user();
-        $user->update(['backup_code_hash' => $request->hash]);
+        $user->update(['backup_code_hash' => Hash::make($request->hash)]);
 
         if ($request->filled('public_key_jwk')) {
             UserKey::updateOrCreate(

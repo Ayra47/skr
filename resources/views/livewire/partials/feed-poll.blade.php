@@ -5,6 +5,8 @@
     $showResults = $hasVoted || $isExpired;
     $isMultiple = $poll->mode === \App\Models\Poll::MODE_MULTIPLE;
     $maxChoices = $poll->max_choices;
+    $voteRouteName = $voteRouteName ?? 'feed.posts.poll.vote';
+    $cancelVoteRouteName = $cancelVoteRouteName ?? 'feed.posts.poll.vote.cancel';
 @endphp
 
 <div class="feed-poll"
@@ -15,8 +17,8 @@
     data-poll-max-choices="{{ $maxChoices ?? '' }}"
     data-poll-expired="{{ $isExpired ? 'true' : 'false' }}"
     data-poll-voted-ids="{{ implode(',', $votedOptionIds) }}"
-    data-vote-url="{{ route('feed.posts.poll.vote', $postId) }}"
-    data-cancel-url="{{ route('feed.posts.poll.vote.cancel', $postId) }}"
+    data-vote-url="{{ route($voteRouteName, $postId) }}"
+    data-cancel-url="{{ route($cancelVoteRouteName, $postId) }}"
 >
     <div class="feed-poll-meta">
         @if($isMultiple)

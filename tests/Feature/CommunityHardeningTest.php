@@ -29,7 +29,6 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
 use Livewire\Livewire;
-use RuntimeException;
 use Tests\TestCase;
 
 class CommunityHardeningTest extends TestCase
@@ -43,15 +42,16 @@ class CommunityHardeningTest extends TestCase
             'member_count' => 4,
             'member_limit' => 5,
         ]);
+        CommunityMember::factory()->count(4)->for($community)->create();
         $first = User::factory()->create();
         $second = User::factory()->create();
 
         $service = $this->joinService();
         $service->joinPublic($first, $community);
 
-        $this->assertThrows(fn () => $service->joinPublic($second, $community->fresh()), RuntimeException::class);
+        $this->assertThrows(fn () => $service->joinPublic($second, $community->fresh()), InvalidArgumentException::class);
 
-        $this->assertSame(1, CommunityMember::where('community_id', $community->id)->where('status', CommunityMember::STATUS_ACTIVE)->count());
+        $this->assertSame(5, CommunityMember::where('community_id', $community->id)->where('status', CommunityMember::STATUS_ACTIVE)->count());
         $this->assertSame(5, $community->fresh()->member_count);
     }
 
@@ -213,7 +213,7 @@ class CommunityHardeningTest extends TestCase
             ->get(route('communities.show', ['community' => $community, 'topic' => $topic->id]))
             ->assertOk()
             ->assertSeeText('Archived Topic')
-            ->assertSeeText('archived')
+            ->assertSeeText('архив')
             ->assertDontSeeText('Publish encrypted post');
     }
 

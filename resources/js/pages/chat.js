@@ -54,10 +54,21 @@ import { initThemeOnLoad } from "../utils/theme.js";
     const withUserId = parseInt(params.get("with") ?? "0");
     if (withUserId) {
         const el = document.querySelector(`[data-partner-id="${withUserId}"]`);
+        const partnerLogin = el?.dataset.partnerLogin ?? params.get("login") ?? "пользователь";
+
         if (el) {
-            el.click();
+            const existingConversationId = parseInt(el.dataset.convId ?? "0");
+            if (existingConversationId) {
+                await openConversation(
+                    existingConversationId,
+                    withUserId,
+                    partnerLogin,
+                    el.dataset.convType ?? "direct",
+                );
+            } else {
+                await startChatWithFriend(withUserId, partnerLogin);
+            }
         } else {
-            const partnerLogin = params.get("login") ?? "пользователь";
             await startChatWithFriend(withUserId, partnerLogin);
         }
     }

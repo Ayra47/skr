@@ -3,6 +3,7 @@
 namespace App\Services\Community;
 
 use App\Models\Community;
+use App\Models\CommunityAuditLog;
 use App\Models\CommunityMember;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -10,6 +11,11 @@ use InvalidArgumentException;
 
 final class CommunityMemberManagementService
 {
+    public function __construct(
+        private readonly ?CommunityPolicyService $policy = null,
+        private readonly ?CommunityAuditService $audit = null,
+    ) {}
+
     public function changeRole(CommunityMember $member, string $role): CommunityMember
     {
         if (! in_array($role, [
@@ -29,6 +35,60 @@ final class CommunityMemberManagementService
             }
 
             $locked->update(['role' => $role]);
+
+            return $locked;
+        });
+    }
+
+    public function promoteToAdmin(User $actor, CommunityMember $target): CommunityMember
+    {
+        return DB::transaction(function () use ($actor, $target): CommunityMember {
+            $locked = CommunityMember::whereKey($target->id)->lockForUpdate()->firstOrFail();
+
+            if (! $this->policy()->canPromoteToAdmin($actor, $locked)) {
+                throw new InvalidArgumentException('Actor is not allowed to promote this community member.');
+            }
+
+            $oldRole = $locked->role;
+            $locked->update(['role' => CommunityMember::ROLE_ADMIN]);
+
+            $this->audit()->log(
+                $locked->community,
+                $actor,
+                CommunityAuditLog::ACTION_ROLE_CHANGED,
+                [
+                    'old_role' => $oldRole,
+                    'new_role' => CommunityMember::ROLE_ADMIN,
+                ],
+                $locked->user,
+            );
+
+            return $locked;
+        });
+    }
+
+    public function demoteAdmin(User $actor, CommunityMember $target): CommunityMember
+    {
+        return DB::transaction(function () use ($actor, $target): CommunityMember {
+            $locked = CommunityMember::whereKey($target->id)->lockForUpdate()->firstOrFail();
+
+            if (! $this->policy()->canDemoteAdmin($actor, $locked)) {
+                throw new InvalidArgumentException('Actor is not allowed to demote this community admin.');
+            }
+
+            $oldRole = $locked->role;
+            $locked->update(['role' => CommunityMember::ROLE_MEMBER]);
+
+            $this->audit()->log(
+                $locked->community,
+                $actor,
+                CommunityAuditLog::ACTION_ROLE_CHANGED,
+                [
+                    'old_role' => $oldRole,
+                    'new_role' => CommunityMember::ROLE_MEMBER,
+                ],
+                $locked->user,
+            );
 
             return $locked;
         });
@@ -109,5 +169,15 @@ final class CommunityMemberManagementService
         if (! $hasAnotherActiveOwner) {
             throw new InvalidArgumentException('The last active community owner cannot be removed, downgraded, or leave.');
         }
+    }
+
+    private function policy(): CommunityPolicyService
+    {
+        return $this->policy ?? new CommunityPolicyService;
+    }
+
+    private function audit(): CommunityAuditService
+    {
+        return $this->audit ?? new CommunityAuditService;
     }
 }
